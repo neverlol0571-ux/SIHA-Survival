@@ -8,7 +8,7 @@ Mobile-first browser survival game prototype with a replaceable client and langu
 - [x] Responsive HTML game shell with keyboard/touch movement, resource collection and quest progress.
 - [x] Client-side email registration/sign-in, profile lookup, cloud save/load and lobby create/list wired.
 - [ ] Browser end-to-end authentication and cloud-save verification.
-- [ ] Trusted real-time simulation server and multiplayer synchronization.
+- [x] Authoritative survival simulation core for movement, harvesting and shelter construction.\n- [x] Authenticated WebSocket client transport with heartbeat and reconnect handling.\n- [ ] Dedicated server host, JWT verification and live session synchronization.
 - [ ] Full 3D game systems, assets, audio and native Android build.
 
 ## Run locally
@@ -26,4 +26,4 @@ Never place a service-role/secret key in browser code, APKs or source control. S
 - [ ] Production 3D gameplay renderer, world assets, animation and interaction.
 - [ ] In-game graphics settings UI wired to both renderers.
 
-See [docs/RENDERING_ARCHITECTURE.md](docs/RENDERING_ARCHITECTURE.md) for the agreed design.
+Server contract and simulation boundary: [docs/GAME_SERVER_CONTRACT.md](docs/GAME_SERVER_CONTRACT.md).\n\nSee [docs/RENDERING_ARCHITECTURE.md](docs/RENDERING_ARCHITECTURE.md) for the agreed design.
