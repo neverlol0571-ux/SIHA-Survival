@@ -40,3 +40,6 @@ See [docs/RENDERING_ARCHITECTURE.md](docs/RENDERING_ARCHITECTURE.md) for the agr
 
 
 The dedicated server exposes `GET /health` and `/ws` (SIHA protocol v1). Lobby worlds are stored in Supabase snapshots and restored after server restarts. The current server design assumes a single active server process owns each lobby; distributed multi-instance locking remains future work. See [docs/GAME_SERVER_CONTRACT.md](docs/GAME_SERVER_CONTRACT.md) for the security boundary and remaining work.
+
+
+The dedicated server can be containerized with the included `Dockerfile`. Configure its Supabase credentials and exact browser origins as server-side environment secrets before deploying. The container is a deployment artifact only; it is not automatically hosted by GitHub.
