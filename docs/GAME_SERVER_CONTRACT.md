@@ -41,3 +41,15 @@ auth.accepted, auth.rejected, session.snapshot, player.state, world.event, serve
 ## Implementation status
 
 The browser WebSocket client and transport contract are being added independently of the server implementation. A working connection requires a deployed server that implements this contract. The Supabase project alone does not provide that simulation endpoint.
+
+
+## Server simulation core
+
+The shared TypeScript domain module at src/game/simulation.ts is the first authoritative rules implementation. It creates a deterministic resource field, registers players, and resolves only server-issued actions:
+- movement by one validated cardinal cell;
+- harvesting a resource node at the player's server-owned position;
+- building a shelter after checking server-owned inventory and occupancy.
+
+The resolver returns an accepted/rejected result and a new world revision. It never accepts a client-supplied inventory, reward, or final position. A network host must call this resolver only after authenticating the connection and checking that the player belongs to the target session.
+
+This module is a simulation core, not yet a deployed network server. The WebSocket transport needs a running host that authenticates JWTs, owns session instances, calls the resolver and broadcasts results.
