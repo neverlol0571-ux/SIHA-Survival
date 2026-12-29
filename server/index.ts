@@ -19,14 +19,15 @@ import {
 const PORT = Number(process.env.PORT ?? 3001);
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY;
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const NODE_ENV = process.env.NODE_ENV ?? "development";
 const MAX_PAYLOAD = 64 * 1024;
 const MAX_MESSAGES_PER_SECOND = 30;
 const AUTH_TIMEOUT_MS = 5_000;
 const REVALIDATE_AUTH_MS = 10 * 60 * 1_000;
 
-if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
-  throw new Error("SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY are required by the game server.");
+if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY || !SUPABASE_SERVICE_ROLE_KEY) {
+  throw new Error("SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and server-only SUPABASE_SERVICE_ROLE_KEY are required.");
 }
 if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65_535) {
   throw new Error("PORT must be a valid TCP port.");
@@ -46,6 +47,7 @@ type Session = {
   world: SimulationWorld;
   peers: Set<WebSocket>;
   socketsByPlayer: Map<string, Set<WebSocket>>;
+  mutationQueue: Promise<void>;
 };
 type PeerState = {
   user: AuthenticatedUser | null;
@@ -60,7 +62,11 @@ type PeerState = {
 };
 
 const sessions = new Map<string, Session>();
+const loadingSessions = new Map<string, Promise<Session>>();
 const peers = new WeakMap<WebSocket, PeerState>();
+const persistenceClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+  auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+});
 
 function send(socket: WebSocket, kind: MessageKind, payload: Record<string, unknown>, sessionId: string | null = null): void {
   if (socket.readyState !== WebSocket.OPEN) return;
@@ -94,6 +100,78 @@ function isPlayerAction(value: unknown): value is PlayerAction {
   return Number.isInteger(action.dx) && Number.isInteger(action.dz)
     && [-1, 0, 1].includes(action.dx as number)
     && [-1, 0, 1].includes(action.dz as number);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isSimulationWorld(value: unknown, lobbyId: string): value is SimulationWorld {
+  if (!isRecord(value)) return false;
+  if (value.worldId !== "lobby-" + lobbyId) return false;
+  if (![value.seed, value.width, value.depth, value.tick, value.revision].every(Number.isSafeInteger)) return false;
+  if ((value.width as number) < 16 || (value.depth as number) < 16) return false;
+  if ((value.width as number) > 2048 || (value.depth as number) > 2048) return false;
+  return isRecord(value.players) && isRecord(value.resources) && isRecord(value.structures);
+}
+
+async function saveWorldSnapshot(lobbyId: string, world: SimulationWorld): Promise<void> {
+  const { data, error } = await persistenceClient.rpc("siha_save_world_snapshot", {
+    p_lobby_id: lobbyId,
+    p_world_data: world,
+    p_revision: world.revision,
+  });
+  if (error) throw new Error("Could not persist the authoritative world snapshot.");
+  if (data !== true) throw new Error("A newer world revision already exists; refusing to overwrite it.");
+}
+
+async function loadOrCreateSession(lobbyId: string): Promise<Session> {
+  const existing = sessions.get(lobbyId);
+  if (existing) return existing;
+  const pending = loadingSessions.get(lobbyId);
+  if (pending) return pending;
+
+  const loading = (async (): Promise<Session> => {
+    const { data, error } = await persistenceClient.rpc("siha_load_world_snapshot", {
+      p_lobby_id: lobbyId,
+    });
+    if (error) throw new Error("Could not load the saved world.");
+    let world: SimulationWorld;
+    if (data) {
+      if (!isRecord(data) || !isSimulationWorld(data.world_data, lobbyId)) {
+        throw new Error("The saved world snapshot is invalid.");
+      }
+      world = data.world_data;
+      if (Number(data.revision) !== world.revision) {
+        throw new Error("The saved world revision does not match its snapshot.");
+      }
+    } else {
+      world = createSimulationWorld("lobby-" + lobbyId, randomBytes(4).readUInt32BE(0));
+      await saveWorldSnapshot(lobbyId, world);
+    }
+    const session: Session = {
+      lobbyId,
+      world,
+      peers: new Set(),
+      socketsByPlayer: new Map(),
+      mutationQueue: Promise.resolve(),
+    };
+    sessions.set(lobbyId, session);
+    return session;
+  })();
+
+  loadingSessions.set(lobbyId, loading);
+  try {
+    return await loading;
+  } finally {
+    loadingSessions.delete(lobbyId);
+  }
+}
+
+async function mutateSession<T>(session: Session, operation: () => Promise<T>): Promise<T> {
+  const result = session.mutationQueue.then(operation);
+  session.mutationQueue = result.then(() => undefined, () => undefined);
+  return result;
 }
 
 function snapshotFor(session: Session, currentPlayerId: string): Record<string, unknown> {
@@ -222,18 +300,20 @@ async function handleAuthenticatedMessage(
       }
 
       detachFromSession(socket, state);
-      let session = sessions.get(lobbyId);
-      if (!session) {
-        const seed = randomBytes(4).readUInt32BE(0);
-        session = {
-          lobbyId,
-          world: createSimulationWorld("lobby-" + lobbyId, seed),
-          peers: new Set(),
-          socketsByPlayer: new Map(),
-        };
-        sessions.set(lobbyId, session);
+      let session: Session;
+      try {
+        session = await loadOrCreateSession(lobbyId);
+        await mutateSession(session, async () => {
+          const updated = addPlayer(session.world, state.user!.id);
+          if (updated !== session.world) {
+            await saveWorldSnapshot(lobbyId, updated);
+            session.world = updated;
+          }
+        });
+      } catch {
+        sendError(socket, "WORLD_STORAGE_UNAVAILABLE", "The world could not be restored or saved. Try again later.", true);
+        return;
       }
-      session.world = addPlayer(session.world, state.user.id);
       session.peers.add(socket);
       const playerSockets = session.socketsByPlayer.get(state.user.id) ?? new Set<WebSocket>();
       playerSockets.add(socket);
@@ -257,6 +337,7 @@ async function handleAuthenticatedMessage(
         sendError(socket, "NOT_IN_SESSION", "Join a session before requesting its snapshot.");
         return;
       }
+      await state.session.mutationQueue;
       send(socket, "session.snapshot", snapshotFor(state.session, state.user.id), state.session.lobbyId);
       return;
 
@@ -270,26 +351,33 @@ async function handleAuthenticatedMessage(
         sendError(socket, "INVALID_ACTION", "Unsupported player action.");
         return;
       }
-      const serverTick = Math.max(session.world.tick + 1, Math.floor(Date.now() / 100));
-      const resolved = applyPlayerAction(session.world, state.user.id, message.payload.action, serverTick);
-      session.world = resolved.world;
-      if (!resolved.result.accepted) {
-        sendError(socket, resolved.result.code, "The server rejected that action.");
-        return;
+      try {
+        await mutateSession(session, async () => {
+          const serverTick = Math.max(session.world.tick + 1, Math.floor(Date.now() / 100));
+          const resolved = applyPlayerAction(session.world, state.user!.id, message.payload.action as PlayerAction, serverTick);
+          if (!resolved.result.accepted) {
+            sendError(socket, resolved.result.code, "The server rejected that action.");
+            return;
+          }
+          await saveWorldSnapshot(session.lobbyId, resolved.world);
+          session.world = resolved.world;
+          broadcast(session, "player.state", {
+            player: resolved.result.player,
+            revision: resolved.result.revision,
+          });
+          const cellKey = resolved.result.player.position.x + "," + resolved.result.player.position.z;
+          broadcast(session, "world.event", {
+            event: resolved.result.event,
+            player_id: state.user!.id,
+            revision: resolved.result.revision,
+            resource: session.world.resources[cellKey] ?? null,
+            structure: session.world.structures[cellKey] ?? null,
+          });
+          send(socket, "server.ack", { action: "player.input", revision: resolved.result.revision }, session.lobbyId);
+        });
+      } catch {
+        sendError(socket, "WORLD_SAVE_FAILED", "The action was not committed because the world could not be saved.", true);
       }
-      broadcast(session, "player.state", {
-        player: resolved.result.player,
-        revision: resolved.result.revision,
-      });
-      const cellKey = resolved.result.player.position.x + "," + resolved.result.player.position.z;
-      broadcast(session, "world.event", {
-        event: resolved.result.event,
-        player_id: state.user.id,
-        revision: resolved.result.revision,
-        resource: session.world.resources[cellKey] ?? null,
-        structure: session.world.structures[cellKey] ?? null,
-      });
-      send(socket, "server.ack", { action: "player.input", revision: resolved.result.revision }, session.lobbyId);
       return;
     }
 
@@ -420,9 +508,11 @@ function shutdown(): void {
   for (const session of sessions.values()) {
     for (const peer of session.peers) peer.close(1001, "Server shutting down");
   }
-  webSocketServer.close();
-  httpServer.close(() => process.exit(0));
-  setTimeout(() => process.exit(1), 5_000).unref();
+  void Promise.all([...sessions.values()].map(session => session.mutationQueue)).finally(() => {
+    webSocketServer.close();
+    httpServer.close(() => process.exit(0));
+  });
+  setTimeout(() => process.exit(1), 10_000).unref();
 }
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
