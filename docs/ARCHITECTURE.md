@@ -55,12 +55,16 @@ Supabase:
 - private realtime channels for lobby/session notifications;
 - object storage for versioned game assets and patch metadata.
 
-Trusted server-side service:
-- validates game commands and ownership;
-- controls authoritative match/session state;
-- enforces rate limits and anti-replay/idempotency;
-- rejects impossible or stale updates;
-- emits accepted state changes to authorized clients.
+Trusted Node.js WebSocket service:
+- validates Supabase access tokens and lobby membership;
+- controls authoritative session state and resolves player commands;
+- serializes mutations per lobby, enforces rate limits and protocol sequence numbers;
+- persists accepted world revisions before broadcasting acknowledgements;
+- restores world snapshots after a process restart.
+
+Supabase PostgreSQL stores durable lobby world snapshots through restricted server-only RPC functions. The snapshot table has RLS enabled, direct access revoked from browser roles, and the RPC functions accept only service-role JWTs. A server-only service-role key is required for this persistence path and must never enter a client bundle.
+
+The first deployment model assigns each lobby to one active server process. Distributed ownership/locking is required before horizontally scaling multiple game-server instances.
 
 Realtime is a delivery mechanism, not proof that a client-supplied event is true. Do not treat client messages as authoritative.
 
