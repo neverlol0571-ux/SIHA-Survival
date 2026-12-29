@@ -11,6 +11,10 @@
     "kind": {
       "type": "string",
       "enum": [
+        "auth.authenticate",
+        "auth.accepted",
+        "auth.rejected",
+        "world.event",
         "session.join",
         "session.leave",
         "session.snapshot.request",
