@@ -93,3 +93,10 @@ For continuous action updates, use a dedicated game transport/service when requi
 - Never ship service-role/secret keys in HTML, APK, desktop builds, or source control.
 - Do not use editable user metadata as an authorization source.
 - Validate payload sizes, types, rates, ownership, and state transitions server-side.
+
+
+## Unified 2D map and 3D gameplay
+
+SIHA uses one world model and two views. The 2D top-down map is the strategic overview and the 3D renderer is the primary gameplay view. Both consume the same world IDs, X/Y/Z coordinates, object IDs, seed and revision. See [RENDERING_ARCHITECTURE.md](RENDERING_ARCHITECTURE.md).
+
+Renderer implementations are replaceable adapters. Graphics presets and normalized settings live outside the renderer so web and future native clients can share the same settings contract.
