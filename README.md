@@ -20,3 +20,10 @@ Mobile-first browser survival game prototype with a replaceable client and langu
 Without cloud configuration, the exploration game still runs offline.
 
 Never place a service-role/secret key in browser code, APKs or source control. Supabase Realtime is transport, not a trusted simulation server.
+- [x] Shared world-coordinate model for the 2D map and 3D gameplay views.
+- [x] Renderer interface contract and configurable graphics preset model (Minimum–Ultra + Custom).
+- [ ] Production 2D world map renderer with pan/zoom and map layers.
+- [ ] Production 3D gameplay renderer, world assets, animation and interaction.
+- [ ] In-game graphics settings UI wired to both renderers.
+
+See [docs/RENDERING_ARCHITECTURE.md](docs/RENDERING_ARCHITECTURE.md) for the agreed design.
