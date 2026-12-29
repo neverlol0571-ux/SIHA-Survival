@@ -56,6 +56,7 @@ type PeerState = {
   messagesInWindow: number;
   authTimer: ReturnType<typeof setTimeout> | null;
   authRefreshTimer: ReturnType<typeof setInterval> | null;
+  queue: Promise<void>;
 };
 
 const sessions = new Map<string, Session>();
@@ -131,7 +132,7 @@ function createUserScopedSupabase(accessToken: string) {
   });
 }
 
-async function authenticate(socket: WebSocket, token: string): Promise<AuthenticatedUser> {
+async function authenticate(token: string): Promise<AuthenticatedUser> {
   if (token.length < 20 || token.length > 8_192) throw new Error("Invalid access token.");
   const supabase = createUserScopedSupabase(token);
   const { data, error } = await supabase.auth.getUser(token);
@@ -163,9 +164,10 @@ async function handleAuthenticatedMessage(
       return;
     }
     try {
-      const user = await authenticate(socket, message.payload.access_token);
+      const user = await authenticate(message.payload.access_token);
       if (socket.readyState !== WebSocket.OPEN) return;
       state.user = user;
+      accessTokens.set(socket, message.payload.access_token);
       state.lastClientSequence = message.sequence;
       if (state.authTimer) clearTimeout(state.authTimer);
       state.authTimer = null;
@@ -173,7 +175,7 @@ async function handleAuthenticatedMessage(
       state.authRefreshTimer = setInterval(async () => {
         if (socket.readyState !== WebSocket.OPEN) return;
         try {
-          await authenticate(socket, accessToken);
+          await authenticate(accessToken);
         } catch {
           closeWithError(socket, "AUTH_EXPIRED", "Your session is no longer valid. Sign in again.");
           socket.close(4001, "Authentication expired");
@@ -306,6 +308,7 @@ function onConnection(socket: WebSocket): void {
     messagesInWindow: 0,
     authTimer: setTimeout(() => closeWithError(socket, "AUTH_TIMEOUT", "Authenticate within five seconds."), AUTH_TIMEOUT_MS),
     authRefreshTimer: null,
+    queue: Promise.resolve(),
   };
   peers.set(socket, state);
 
@@ -345,7 +348,7 @@ function onConnection(socket: WebSocket): void {
       closeWithError(socket, "AUTH_REQUIRED", "Missing access token.");
       return;
     }
-    void handleAuthenticatedMessage(socket, state, parsed, token).catch(() => {
+    state.queue = state.queue.then(() => handleAuthenticatedMessage(socket, state, parsed, token)).catch(() => {
       sendError(socket, "INTERNAL_ERROR", "The server could not process that message.", true);
     });
   });
