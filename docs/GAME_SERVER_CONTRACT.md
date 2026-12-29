@@ -40,7 +40,17 @@ auth.accepted, auth.rejected, session.snapshot, player.state, world.event, serve
 
 ## Implementation status
 
-The browser WebSocket client and transport contract are being added independently of the server implementation. A working connection requires a deployed server that implements this contract. The Supabase project alone does not provide that simulation endpoint.
+A Node.js WebSocket host now implements the first server slice in `server/index.ts`. It:
+- exposes `GET /health` and WebSocket `/ws` using subprotocol `siha.v1`;
+- verifies each access token with Supabase Auth `getUser(accessToken)`;
+- checks lobby membership by querying `lobby_members` as the authenticated user, so the existing RLS policy applies;
+- creates an in-memory authoritative world per lobby, registers the authenticated player, and sends a session snapshot;
+- resolves `player.input` intents through the shared simulation module and broadcasts accepted state/events;
+- enforces protocol envelopes, monotonic client sequence numbers, a 64 KiB payload ceiling, a per-connection message rate limit, origin allowlisting, and periodic token revalidation.
+
+The browser now requests a server session after the user joins or creates a lobby. The server is source code only: it has not been deployed to a public host. Session worlds currently live in server memory and are lost on restart; durable world persistence, reconnect recovery, scaling across server instances, and full client-side authoritative rendering/input are still pending.
+
+The server uses only the Supabase publishable key and the connecting user's access token. It does not require or accept a service-role key.
 
 
 ## Server simulation core
