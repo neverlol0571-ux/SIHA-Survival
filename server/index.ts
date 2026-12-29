@@ -96,11 +96,12 @@ function isPlayerAction(value: unknown): value is PlayerAction {
     && [-1, 0, 1].includes(action.dz as number);
 }
 
-function snapshotFor(session: Session): Record<string, unknown> {
+function snapshotFor(session: Session, currentPlayerId: string): Record<string, unknown> {
   const world = session.world;
   return {
     world_id: world.worldId,
     lobby_id: session.lobbyId,
+    current_player_id: currentPlayerId,
     seed: world.seed,
     tick: world.tick,
     revision: world.revision,
@@ -238,7 +239,7 @@ async function handleAuthenticatedMessage(
       playerSockets.add(socket);
       session.socketsByPlayer.set(state.user.id, playerSockets);
       state.session = session;
-      send(socket, "session.snapshot", snapshotFor(session), lobbyId);
+      send(socket, "session.snapshot", snapshotFor(session, state.user.id), lobbyId);
       return;
     }
 
@@ -256,7 +257,7 @@ async function handleAuthenticatedMessage(
         sendError(socket, "NOT_IN_SESSION", "Join a session before requesting its snapshot.");
         return;
       }
-      send(socket, "session.snapshot", snapshotFor(state.session), state.session.lobbyId);
+      send(socket, "session.snapshot", snapshotFor(state.session, state.user.id), state.session.lobbyId);
       return;
 
     case "player.input": {
@@ -280,10 +281,13 @@ async function handleAuthenticatedMessage(
         player: resolved.result.player,
         revision: resolved.result.revision,
       });
+      const cellKey = resolved.result.player.position.x + "," + resolved.result.player.position.z;
       broadcast(session, "world.event", {
         event: resolved.result.event,
         player_id: state.user.id,
         revision: resolved.result.revision,
+        resource: session.world.resources[cellKey] ?? null,
+        structure: session.world.structures[cellKey] ?? null,
       });
       send(socket, "server.ack", { action: "player.input", revision: resolved.result.revision }, session.lobbyId);
       return;
