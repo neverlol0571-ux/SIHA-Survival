@@ -10,7 +10,8 @@ Mobile-first browser survival game prototype with a replaceable client and langu
 - [ ] Browser end-to-end authentication and cloud-save verification.
 - [x] Authoritative survival simulation core for movement, harvesting and shelter construction.
 - [x] Authenticated WebSocket client transport with heartbeat and reconnect handling.
-- [x] Dedicated Node.js WebSocket host with Supabase token verification, RLS lobby checks and in-memory authoritative sessions.
+- [x] Dedicated Node.js WebSocket host with Supabase token verification and RLS lobby checks.
+- [x] Durable authoritative lobby snapshots, revision-safe writes and restore after server restart.
 - [x] Lobby create/join flow requests a server session snapshot when the client is connected.
 - [ ] Deploy the server behind TLS/WSS; persist sessions and restore them after restarts.
 - [ ] Route browser movement/harvest/build inputs through the authoritative server and render server snapshots as the live game state.
@@ -21,7 +22,7 @@ Mobile-first browser survival game prototype with a replaceable client and langu
 2. Run `npm install`.
 3. Copy `.env.example` to `.env.local`; set the Supabase URL and publishable key.
 4. Run `npm run dev` for the browser client.
-5. In a second terminal, set server-only `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and `PORT`, then run `npm run dev:server`.
+5. In a second terminal, set server-only `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, and `PORT`, then run `npm run dev:server`. The service-role key is a secret: keep it only in the server environment and never in `VITE_*` variables or source control.
 6. Set `VITE_GAME_SERVER_URL=ws://localhost:3001/ws` in `.env.local` for local server testing. In production, use a TLS-terminated reverse proxy and `wss://...`; set `ALLOWED_ORIGINS` to the exact browser origin(s).
 
 Without cloud configuration, the exploration game still runs offline.
@@ -38,4 +39,4 @@ Server contract and simulation boundary: [docs/GAME_SERVER_CONTRACT.md](docs/GAM
 See [docs/RENDERING_ARCHITECTURE.md](docs/RENDERING_ARCHITECTURE.md) for the agreed design.
 
 
-The dedicated server exposes `GET /health` and `/ws` (SIHA protocol v1). Its current lobby worlds are in-memory only and are not durable across server restarts. See [docs/GAME_SERVER_CONTRACT.md](docs/GAME_SERVER_CONTRACT.md) for the security boundary and remaining work.
+The dedicated server exposes `GET /health` and `/ws` (SIHA protocol v1). Lobby worlds are stored in Supabase snapshots and restored after server restarts. The current server design assumes a single active server process owns each lobby; distributed multi-instance locking remains future work. See [docs/GAME_SERVER_CONTRACT.md](docs/GAME_SERVER_CONTRACT.md) for the security boundary and remaining work.
