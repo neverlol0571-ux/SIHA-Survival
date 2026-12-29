@@ -1,0 +1,421 @@
+import { createServer, type IncomingMessage } from "node:http";
+import { randomBytes } from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
+import { WebSocket, WebSocketServer, type RawData } from "ws";
+import {
+  createEnvelope,
+  isProtocolEnvelope,
+  type MessageKind,
+  type ProtocolEnvelope,
+} from "../src/shared/protocol";
+import {
+  addPlayer,
+  applyPlayerAction,
+  createSimulationWorld,
+  type PlayerAction,
+  type SimulationWorld,
+} from "../src/game/simulation";
+
+const PORT = Number(process.env.PORT ?? 3001);
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const SUPABASE_PUBLISHABLE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY;
+const NODE_ENV = process.env.NODE_ENV ?? "development";
+const MAX_PAYLOAD = 64 * 1024;
+const MAX_MESSAGES_PER_SECOND = 30;
+const AUTH_TIMEOUT_MS = 5_000;
+const REVALIDATE_AUTH_MS = 10 * 60 * 1_000;
+
+if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
+  throw new Error("SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY are required by the game server.");
+}
+if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65_535) {
+  throw new Error("PORT must be a valid TCP port.");
+}
+
+const allowedOrigins = new Set(
+  (process.env.ALLOWED_ORIGINS ?? (NODE_ENV === "production" ? "" : "http://localhost:5173,http://127.0.0.1:5173"))
+    .split(",").map(value => value.trim()).filter(Boolean),
+);
+if (NODE_ENV === "production" && allowedOrigins.size === 0) {
+  throw new Error("ALLOWED_ORIGINS must be configured in production.");
+}
+
+type AuthenticatedUser = { id: string; email?: string };
+type Session = {
+  lobbyId: string;
+  world: SimulationWorld;
+  peers: Set<WebSocket>;
+  socketsByPlayer: Map<string, Set<WebSocket>>;
+};
+type PeerState = {
+  user: AuthenticatedUser | null;
+  session: Session | null;
+  lastClientSequence: number;
+  serverSequence: number;
+  messageWindowStartedAt: number;
+  messagesInWindow: number;
+  authTimer: ReturnType<typeof setTimeout> | null;
+  authRefreshTimer: ReturnType<typeof setInterval> | null;
+};
+
+const sessions = new Map<string, Session>();
+const peers = new WeakMap<WebSocket, PeerState>();
+
+function send(socket: WebSocket, kind: MessageKind, payload: Record<string, unknown>, sessionId: string | null = null): void {
+  if (socket.readyState !== WebSocket.OPEN) return;
+  const state = peers.get(socket);
+  socket.send(JSON.stringify(createEnvelope(kind, payload, {
+    sessionId,
+    sequence: state ? ++state.serverSequence : 0,
+  })));
+}
+
+function sendError(socket: WebSocket, code: string, message: string, retryable = false): void {
+  send(socket, "server.error", { code, message, retryable });
+}
+
+function closeWithError(socket: WebSocket, code: string, message: string, closeCode = 1008): void {
+  sendError(socket, code, message);
+  socket.close(closeCode, code.slice(0, 100));
+}
+
+function parseRawData(data: RawData): string {
+  if (Array.isArray(data)) return Buffer.concat(data).toString("utf8");
+  if (data instanceof ArrayBuffer) return Buffer.from(data).toString("utf8");
+  return Buffer.from(data).toString("utf8");
+}
+
+function isPlayerAction(value: unknown): value is PlayerAction {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const action = value as Record<string, unknown>;
+  if (action.type === "harvest" || action.type === "build_shelter") return true;
+  if (action.type !== "move") return false;
+  return Number.isInteger(action.dx) && Number.isInteger(action.dz)
+    && [-1, 0, 1].includes(action.dx as number)
+    && [-1, 0, 1].includes(action.dz as number);
+}
+
+function snapshotFor(session: Session): Record<string, unknown> {
+  const world = session.world;
+  return {
+    world_id: world.worldId,
+    lobby_id: session.lobbyId,
+    seed: world.seed,
+    tick: world.tick,
+    revision: world.revision,
+    bounds: { min_x: 0, max_x: world.width - 1, min_z: 0, max_z: world.depth - 1 },
+    players: Object.values(world.players),
+    resources: Object.values(world.resources),
+    structures: Object.values(world.structures),
+  };
+}
+
+function broadcast(session: Session, kind: MessageKind, payload: Record<string, unknown>): void {
+  for (const peer of session.peers) send(peer, kind, payload, session.lobbyId);
+}
+
+function detachFromSession(socket: WebSocket, state: PeerState): void {
+  const session = state.session;
+  if (!session || !state.user) return;
+  session.peers.delete(socket);
+  const playerSockets = session.socketsByPlayer.get(state.user.id);
+  playerSockets?.delete(socket);
+  if (playerSockets?.size === 0) session.socketsByPlayer.delete(state.user.id);
+  state.session = null;
+}
+
+function createUserScopedSupabase(accessToken: string) {
+  return createClient(SUPABASE_URL!, SUPABASE_PUBLISHABLE_KEY!, {
+    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+    global: { headers: { Authorization: `Bearer ${accessToken}` } },
+  });
+}
+
+async function authenticate(socket: WebSocket, token: string): Promise<AuthenticatedUser> {
+  if (token.length < 20 || token.length > 8_192) throw new Error("Invalid access token.");
+  const supabase = createUserScopedSupabase(token);
+  const { data, error } = await supabase.auth.getUser(token);
+  if (error || !data.user) throw new Error("Supabase rejected the access token.");
+  return { id: data.user.id, ...(data.user.email ? { email: data.user.email } : {}) };
+}
+
+async function isLobbyMember(userId: string, lobbyId: string, accessToken: string): Promise<boolean> {
+  const supabase = createUserScopedSupabase(accessToken);
+  const { data, error } = await supabase
+    .from("lobby_members")
+    .select("lobby_id")
+    .eq("lobby_id", lobbyId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw new Error("Could not verify lobby membership.");
+  return Boolean(data);
+}
+
+async function handleAuthenticatedMessage(
+  socket: WebSocket,
+  state: PeerState,
+  message: ProtocolEnvelope,
+  accessToken: string,
+): Promise<void> {
+  if (!state.user) {
+    if (message.kind !== "auth.authenticate" || typeof message.payload.access_token !== "string") {
+      closeWithError(socket, "AUTH_REQUIRED", "Authenticate before sending game messages.");
+      return;
+    }
+    try {
+      const user = await authenticate(socket, message.payload.access_token);
+      if (socket.readyState !== WebSocket.OPEN) return;
+      state.user = user;
+      state.lastClientSequence = message.sequence;
+      if (state.authTimer) clearTimeout(state.authTimer);
+      state.authTimer = null;
+      send(socket, "auth.accepted", { user_id: user.id });
+      state.authRefreshTimer = setInterval(async () => {
+        if (socket.readyState !== WebSocket.OPEN) return;
+        try {
+          await authenticate(socket, accessToken);
+        } catch {
+          closeWithError(socket, "AUTH_EXPIRED", "Your session is no longer valid. Sign in again.");
+          socket.close(4001, "Authentication expired");
+        }
+      }, REVALIDATE_AUTH_MS);
+    } catch (error) {
+      const messageText = error instanceof Error ? error.message : "Authentication failed.";
+      closeWithError(socket, "AUTH_REJECTED", messageText);
+      socket.close(4001, "Authentication rejected");
+    }
+    return;
+  }
+
+  if (message.kind === "auth.authenticate") {
+    closeWithError(socket, "ALREADY_AUTHENTICATED", "This connection is already authenticated.");
+    return;
+  }
+  if (message.sequence <= state.lastClientSequence) {
+    closeWithError(socket, "INVALID_SEQUENCE", "Client sequence numbers must increase.");
+    return;
+  }
+  state.lastClientSequence = message.sequence;
+
+  switch (message.kind) {
+    case "heartbeat":
+      send(socket, "heartbeat", { server_time: new Date().toISOString() }, state.session?.lobbyId ?? null);
+      return;
+
+    case "session.join": {
+      const lobbyId = message.payload.lobby_id;
+      if (typeof lobbyId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(lobbyId)) {
+        sendError(socket, "INVALID_LOBBY_ID", "A valid lobby ID is required.");
+        return;
+      }
+      try {
+        if (!await isLobbyMember(state.user.id, lobbyId, accessToken)) {
+          sendError(socket, "LOBBY_ACCESS_DENIED", "You are not a member of this lobby.");
+          return;
+        }
+      } catch {
+        sendError(socket, "MEMBERSHIP_CHECK_FAILED", "Could not verify lobby access.", true);
+        return;
+      }
+
+      detachFromSession(socket, state);
+      let session = sessions.get(lobbyId);
+      if (!session) {
+        const seed = randomBytes(4).readUInt32BE(0);
+        session = {
+          lobbyId,
+          world: createSimulationWorld("lobby-" + lobbyId, seed),
+          peers: new Set(),
+          socketsByPlayer: new Map(),
+        };
+        sessions.set(lobbyId, session);
+      }
+      session.world = addPlayer(session.world, state.user.id);
+      session.peers.add(socket);
+      const playerSockets = session.socketsByPlayer.get(state.user.id) ?? new Set<WebSocket>();
+      playerSockets.add(socket);
+      session.socketsByPlayer.set(state.user.id, playerSockets);
+      state.session = session;
+      send(socket, "session.snapshot", snapshotFor(session), lobbyId);
+      return;
+    }
+
+    case "session.leave":
+      if (!state.session || (message.session_id && message.session_id !== state.session.lobbyId)) {
+        sendError(socket, "NOT_IN_SESSION", "You are not in that session.");
+        return;
+      }
+      detachFromSession(socket, state);
+      send(socket, "server.ack", { action: "session.leave" }, message.session_id);
+      return;
+
+    case "session.snapshot.request":
+      if (!state.session || message.session_id !== state.session.lobbyId) {
+        sendError(socket, "NOT_IN_SESSION", "Join a session before requesting its snapshot.");
+        return;
+      }
+      send(socket, "session.snapshot", snapshotFor(state.session), state.session.lobbyId);
+      return;
+
+    case "player.input": {
+      const session = state.session;
+      if (!session || message.session_id !== session.lobbyId) {
+        sendError(socket, "NOT_IN_SESSION", "Join a session before sending player input.");
+        return;
+      }
+      if (!isPlayerAction(message.payload.action)) {
+        sendError(socket, "INVALID_ACTION", "Unsupported player action.");
+        return;
+      }
+      const serverTick = Math.max(session.world.tick + 1, Math.floor(Date.now() / 100));
+      const resolved = applyPlayerAction(session.world, state.user.id, message.payload.action, serverTick);
+      session.world = resolved.world;
+      if (!resolved.result.accepted) {
+        sendError(socket, resolved.result.code, "The server rejected that action.");
+        return;
+      }
+      broadcast(session, "player.state", {
+        player: resolved.result.player,
+        revision: resolved.result.revision,
+      });
+      broadcast(session, "world.event", {
+        event: resolved.result.event,
+        player_id: state.user.id,
+        revision: resolved.result.revision,
+      });
+      send(socket, "server.ack", { action: "player.input", revision: resolved.result.revision }, session.lobbyId);
+      return;
+    }
+
+    case "profile.sync":
+      sendError(socket, "NOT_IMPLEMENTED", "Profile sync is not part of this server build.");
+      return;
+
+    default:
+      sendError(socket, "UNSUPPORTED_MESSAGE", "This message is not accepted from game clients.");
+  }
+}
+
+function onConnection(socket: WebSocket): void {
+  const state: PeerState = {
+    user: null,
+    session: null,
+    lastClientSequence: 0,
+    serverSequence: 0,
+    messageWindowStartedAt: Date.now(),
+    messagesInWindow: 0,
+    authTimer: setTimeout(() => closeWithError(socket, "AUTH_TIMEOUT", "Authenticate within five seconds."), AUTH_TIMEOUT_MS),
+    authRefreshTimer: null,
+  };
+  peers.set(socket, state);
+
+  socket.on("message", (raw, isBinary) => {
+    if (isBinary) {
+      closeWithError(socket, "BINARY_NOT_SUPPORTED", "Only JSON text messages are supported.", 1003);
+      return;
+    }
+    const now = Date.now();
+    if (now - state.messageWindowStartedAt >= 1_000) {
+      state.messageWindowStartedAt = now;
+      state.messagesInWindow = 0;
+    }
+    state.messagesInWindow += 1;
+    if (state.messagesInWindow > MAX_MESSAGES_PER_SECOND) {
+      closeWithError(socket, "RATE_LIMITED", "Too many messages. Slow down.", 1008);
+      return;
+    }
+
+    const text = parseRawData(raw);
+    if (text.length > MAX_PAYLOAD) {
+      closeWithError(socket, "PAYLOAD_TOO_LARGE", "Message exceeds the server limit.", 1009);
+      return;
+    }
+    let parsed: unknown;
+    try { parsed = JSON.parse(text); } catch {
+      closeWithError(socket, "INVALID_JSON", "Message must be valid JSON.", 1003);
+      return;
+    }
+    if (!isProtocolEnvelope(parsed)) {
+      closeWithError(socket, "PROTOCOL_MISMATCH", "Expected a SIHA protocol v1 envelope.", 1002);
+      return;
+    }
+
+    const token = state.user ? accessTokens.get(socket) : parsed.payload.access_token;
+    if (typeof token !== "string") {
+      closeWithError(socket, "AUTH_REQUIRED", "Missing access token.");
+      return;
+    }
+    void handleAuthenticatedMessage(socket, state, parsed, token).catch(() => {
+      sendError(socket, "INTERNAL_ERROR", "The server could not process that message.", true);
+    });
+  });
+
+  socket.on("close", () => {
+    if (state.authTimer) clearTimeout(state.authTimer);
+    if (state.authRefreshTimer) clearInterval(state.authRefreshTimer);
+    detachFromSession(socket, state);
+    accessTokens.delete(socket);
+  });
+  socket.on("error", () => {
+    // Socket errors are intentionally not logged with request or token data.
+  });
+}
+
+const accessTokens = new WeakMap<WebSocket, string>();
+const httpServer = createServer((request, response) => {
+  if (request.url === "/health") {
+    response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+    response.end(JSON.stringify({ ok: true, service: "siha-game-server", protocol: 1, active_sessions: sessions.size }));
+    return;
+  }
+  response.writeHead(404, { "content-type": "application/json" });
+  response.end(JSON.stringify({ error: "not_found" }));
+});
+
+const webSocketServer = new WebSocketServer({
+  noServer: true,
+  maxPayload: MAX_PAYLOAD,
+  perMessageDeflate: false,
+  handleProtocols: protocols => protocols.has("siha.v1") ? "siha.v1" : false,
+});
+
+httpServer.on("upgrade", (request: IncomingMessage, socket, head) => {
+  const url = new URL(request.url ?? "/", "http://localhost");
+  if (url.pathname !== "/ws") {
+    socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+  const origin = request.headers.origin;
+  if (origin && !allowedOrigins.has(origin)) {
+    socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+  const requestedProtocols = (request.headers["sec-websocket-protocol"] ?? "").split(",").map(value => value.trim());
+  if (!requestedProtocols.includes("siha.v1")) {
+    socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+  webSocketServer.handleUpgrade(request, socket, head, upgraded => {
+    webSocketServer.emit("connection", upgraded, request);
+  });
+});
+
+webSocketServer.on("connection", onConnection);
+
+httpServer.listen(PORT, "0.0.0.0", () => {
+  console.log(`SIHA game server listening on :${PORT} (protocol v1)`);
+});
+
+function shutdown(): void {
+  for (const session of sessions.values()) {
+    for (const peer of session.peers) peer.close(1001, "Server shutting down");
+  }
+  webSocketServer.close();
+  httpServer.close(() => process.exit(0));
+  setTimeout(() => process.exit(1), 5_000).unref();
+}
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
