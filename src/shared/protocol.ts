@@ -1,6 +1,10 @@
 export const PROTOCOL_VERSION = 1 as const;
 
 export type MessageKind =
+  | "auth.authenticate"
+  | "auth.accepted"
+  | "auth.rejected"
+  | "world.event"
   | "session.join"
   | "session.leave"
   | "session.snapshot.request"
@@ -44,12 +48,15 @@ export function createEnvelope<T extends Record<string, unknown>>(
   };
 }
 
+const MESSAGE_KINDS = new Set<MessageKind>(["auth.authenticate", "auth.accepted", "auth.rejected", "world.event", "session.join", "session.leave", "session.snapshot.request", "session.snapshot", "player.input", "player.state", "profile.sync", "server.ack", "server.error", "heartbeat"]);
+
 export function isProtocolEnvelope(value: unknown): value is ProtocolEnvelope {
   if (!value || typeof value !== "object") return false;
   const item = value as Record<string, unknown>;
   return item.protocol === PROTOCOL_VERSION
     && typeof item.message_id === "string"
     && typeof item.kind === "string"
+    && MESSAGE_KINDS.has(item.kind as MessageKind)
     && typeof item.sent_at === "string"
     && (typeof item.session_id === "string" || item.session_id === null)
     && Number.isInteger(item.sequence)
