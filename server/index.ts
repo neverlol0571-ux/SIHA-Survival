@@ -115,10 +115,30 @@ function isSimulationWorld(value: unknown, lobbyId: string): value is Simulation
   return isRecord(value.players) && isRecord(value.resources) && isRecord(value.structures);
 }
 
+function serializeWorldSnapshot(world: SimulationWorld): SimulationWorld {
+  // Resource placement is deterministic from the world seed. Store only depleted/changed nodes.
+  const generated = createSimulationWorld(world.worldId, world.seed, world.width, world.depth);
+  const changedResources: SimulationWorld["resources"] = {};
+  for (const [cell, node] of Object.entries(world.resources)) {
+    const original = generated.resources[cell];
+    if (!original || original.remaining !== node.remaining) changedResources[cell] = node;
+  }
+  return { ...world, resources: changedResources };
+}
+
+function hydrateWorldSnapshot(snapshot: SimulationWorld): SimulationWorld {
+  const generated = createSimulationWorld(snapshot.worldId, snapshot.seed, snapshot.width, snapshot.depth);
+  return {
+    ...snapshot,
+    resources: { ...generated.resources, ...snapshot.resources },
+  };
+}
+
 async function saveWorldSnapshot(lobbyId: string, world: SimulationWorld): Promise<void> {
+  const compactSnapshot = serializeWorldSnapshot(world);
   const { data, error } = await persistenceClient.rpc("siha_save_world_snapshot", {
     p_lobby_id: lobbyId,
-    p_world_data: world,
+    p_world_data: compactSnapshot,
     p_revision: world.revision,
   });
   if (error) throw new Error("Could not persist the authoritative world snapshot.");
@@ -141,7 +161,7 @@ async function loadOrCreateSession(lobbyId: string): Promise<Session> {
       if (!isRecord(data) || !isSimulationWorld(data.world_data, lobbyId)) {
         throw new Error("The saved world snapshot is invalid.");
       }
-      world = data.world_data;
+      world = hydrateWorldSnapshot(data.world_data);
       if (Number(data.revision) !== world.revision) {
         throw new Error("The saved world revision does not match its snapshot.");
       }
