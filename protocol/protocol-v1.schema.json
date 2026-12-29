@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://siha-survival.invalid/protocol/v1/envelope.schema.json",
+  "title": "SIHA Survival Protocol v1 envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["protocol", "message_id", "kind", "sent_at", "session_id", "sequence", "payload"],
+  "properties": {
+    "protocol": { "const": 1 },
+    "message_id": { "type": "string", "format": "uuid" },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "session.join",
+        "session.leave",
+        "session.snapshot.request",
+        "session.snapshot",
+        "player.input",
+        "player.state",
+        "profile.sync",
+        "server.ack",
+        "server.error",
+        "heartbeat"
+      ]
+    },
+    "sent_at": { "type": "string", "format": "date-time" },
+    "session_id": { "type": ["string", "null"], "format": "uuid" },
+    "sequence": { "type": "integer", "minimum": 0 },
+    "payload": { "type": "object" }
+  }
+}
