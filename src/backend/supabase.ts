@@ -1,97 +1,13 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-
-const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
-
-if (!url || !publishableKey) {
-  throw new Error(
-    "Missing Supabase configuration. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.",
-  );
-}
-
-export const supabase: SupabaseClient = createClient(url, publishableKey, {
-  auth: {
-    persistSession: true,
-    autoRefreshToken: true,
-    detectSessionInUrl: true,
-  },
-});
-
-export async function registerAccount(input: {
-  email: string;
-  password: string;
-  username: string;
-  displayName?: string;
-}) {
-  const { data, error } = await supabase.auth.signUp({
-    email: input.email.trim(),
-    password: input.password,
-    options: {
-      data: {
-        username: input.username.trim(),
-        display_name: (input.displayName ?? input.username).trim(),
-      },
-    },
-  });
-  if (error) throw error;
-  return data;
-}
-
-export async function signInAccount(email: string, password: string) {
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email: email.trim(),
-    password,
-  });
-  if (error) throw error;
-  return data;
-}
-
-export async function signOutAccount() {
-  const { error } = await supabase.auth.signOut();
-  if (error) throw error;
-}
-
-export async function getOwnPlayerProfile() {
-  const { data: userData, error: userError } = await supabase.auth.getUser();
-  if (userError) throw userError;
-  if (!userData.user) return null;
-
-  const { data, error } = await supabase
-    .from("player_profiles")
-    .select("user_id, username, display_name, created_at")
-    .eq("user_id", userData.user.id)
-    .single();
-
-  if (error) throw error;
-  return data;
-}
-
-export async function saveCloudProgress(saveData: Record<string, unknown>) {
-  const { data: userData, error: userError } = await supabase.auth.getUser();
-  if (userError) throw userError;
-  if (!userData.user) throw new Error("Authentication required.");
-
-  const { error } = await supabase
-    .from("cloud_saves")
-    .upsert(
-      { user_id: userData.user.id, save_data: saveData, save_version: 1 },
-      { onConflict: "user_id" },
-    );
-
-  if (error) throw error;
-}
-
-export async function loadCloudProgress() {
-  const { data: userData, error: userError } = await supabase.auth.getUser();
-  if (userError) throw userError;
-  if (!userData.user) throw new Error("Authentication required.");
-
-  const { data, error } = await supabase
-    .from("cloud_saves")
-    .select("save_version, save_data, updated_at")
-    .eq("user_id", userData.user.id)
-    .single();
-
-  if (error) throw error;
-  return data;
-}
+const url=import.meta.env.VITE_SUPABASE_URL as string|undefined;
+const key=import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string|undefined;
+export const isSupabaseConfigured=Boolean(url&&key);
+export const supabase:SupabaseClient|null=isSupabaseConfigured?createClient(url!,key!,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}):null;
+function api():SupabaseClient{if(!supabase)throw new Error("Cloud is not configured. Set Supabase values in .env.local.");return supabase;}
+export async function registerAccount(i:{email:string;password:string;username:string}){const {data,error}=await api().auth.signUp({email:i.email.trim(),password:i.password,options:{data:{username:i.username.trim(),display_name:i.username.trim()}}});if(error)throw error;return data;}
+export async function signInAccount(email:string,password:string){const {data,error}=await api().auth.signInWithPassword({email:email.trim(),password});if(error)throw error;return data;}
+export async function getOwnPlayerProfile(){const a=api();const {data:u,error:ue}=await a.auth.getUser();if(ue)throw ue;if(!u.user)return null;const {data,error}=await a.from("player_profiles").select("user_id,username,display_name,created_at").eq("user_id",u.user.id).single();if(error)throw error;return data;}
+export async function saveCloudProgress(saveData:Record<string,unknown>){const a=api();const {data:u,error:ue}=await a.auth.getUser();if(ue)throw ue;if(!u.user)throw new Error("Authentication required.");const {error}=await a.from("cloud_saves").upsert({user_id:u.user.id,save_data:saveData,save_version:1},{onConflict:"user_id"});if(error)throw error;}
+export async function loadCloudProgress(){const a=api();const {data:u,error:ue}=await a.auth.getUser();if(ue)throw ue;if(!u.user)throw new Error("Authentication required.");const {data,error}=await a.from("cloud_saves").select("save_version,save_data,updated_at").eq("user_id",u.user.id).single();if(error)throw error;return data;}
+export async function createLobby(name:string){const {data,error}=await api().from("game_lobbies").insert({name:name.trim(),max_players:8}).select("id,name,status,max_players,created_at").single();if(error)throw error;return data;}
+export async function listOpenLobbies(){const {data,error}=await api().from("game_lobbies").select("id,name,status,max_players,created_at").eq("status","open").order("created_at",{ascending:false}).limit(25);if(error)throw error;return data;}
