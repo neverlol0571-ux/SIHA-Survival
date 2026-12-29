@@ -1,0 +1,95 @@
+# SIHA Survival — Architecture
+
+## System map
+
+```text
+HTML / Web client                 Native Android client (future)
+        |                                      |
+        +-------------- Client SDK ------------+
+                           |
+                  Versioned HTTPS / WSS API
+                           |
+              Authentication + API gateway
+                           |
+             Trusted game/session service layer
+                |             |             |
+             Supabase       Realtime     Object Storage
+             Auth/DB       lobby/events   assets/patches
+                |
+          PostgreSQL + RLS
+```
+
+The client never connects with privileged credentials. It authenticates, then sends typed requests. The server validates identity, ownership, schema, rate limits, session membership, and state transitions before accepting changes.
+
+## Replaceable client
+
+HTML is the first client only. Keep UI, input, rendering, audio, and platform-specific code outside the game-domain contract.
+
+- `presentation`: menus, HUD, settings, accessibility.
+- `input`: keyboard, touch, controller mappings.
+- `render`: web renderer now; native renderer later.
+- `game-domain`: portable data types and rules without DOM/browser APIs.
+- `network`: transport adapter implementing protocol v1.
+- `platform`: storage, lifecycle, permissions, telemetry adapters.
+
+Do not let DOM objects, browser events, or Supabase SDK objects leak into the domain model.
+
+## Native migration
+
+A native Android application can replace the web presentation layer while retaining the same protocol and backend:
+
+- C++: performance-sensitive engine/core modules through JNI or a native engine.
+- C#: Unity/.NET-oriented client option.
+- Rust: portable domain, simulation, or networking libraries with C ABI/JNI bindings.
+- Kotlin/Java: Android lifecycle, permissions, secure storage, and APK packaging.
+- Python: tooling, content pipelines, test harnesses, and build scripts; not the preferred latency-critical mobile runtime.
+
+These languages are alternatives or isolated modules, not a requirement to combine all of them. The protocol is the compatibility boundary.
+
+## Backend responsibilities
+
+Supabase:
+- account registration, sign-in, session refresh, account recovery;
+- player profile and cloud-save persistence;
+- lobby and matchmaking metadata;
+- private realtime channels for lobby/session notifications;
+- object storage for versioned game assets and patch metadata.
+
+Trusted server-side service:
+- validates game commands and ownership;
+- controls authoritative match/session state;
+- enforces rate limits and anti-replay/idempotency;
+- rejects impossible or stale updates;
+- emits accepted state changes to authorized clients.
+
+Realtime is a delivery mechanism, not proof that a client-supplied event is true. Do not treat client messages as authoritative.
+
+## Data flow
+
+1. Client signs in with Supabase Auth.
+2. Client obtains an access token from the SDK.
+3. Client calls the API over HTTPS with the token.
+4. Server verifies the token and checks authorization.
+5. Server validates the request and persists allowed changes.
+6. Realtime notifies authorized session members.
+7. Clients reconcile server state and show connection/retry status.
+
+For continuous action updates, use a dedicated game transport/service when required; do not write every frame to Postgres.
+
+## Reliability
+
+- HTTPS/WSS only in production.
+- Explicit states: disconnected, connecting, authenticated, joining, connected, reconnecting.
+- Exponential backoff with jitter and bounded retries.
+- Sequence numbers, request IDs, protocol version, and idempotency keys.
+- Server acknowledgement for important state changes.
+- Client-side prediction is visual only; server reconciliation wins.
+- Queue only safe, idempotent offline actions.
+
+## Security
+
+- Enable RLS on every exposed table.
+- Policies scope rows to authenticated owners or authorized session members.
+- Never ship service-role/secret keys in HTML, APK, desktop builds, or source control.
+- Do not use editable user metadata as an authorization source.
+- Validate payload sizes, types, rates, ownership, and state transitions server-side.
