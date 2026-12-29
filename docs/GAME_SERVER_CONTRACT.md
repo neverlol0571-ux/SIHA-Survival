@@ -50,7 +50,9 @@ A Node.js WebSocket host now implements the first server slice in `server/index.
 
 The browser now requests a server session after the user joins or creates a lobby. The server is source code only: it has not been deployed to a public host. Session worlds currently live in server memory and are lost on restart; durable world persistence, reconnect recovery, scaling across server instances, and full client-side authoritative rendering/input are still pending.
 
-The server uses only the Supabase publishable key and the connecting user's access token. It does not require or accept a service-role key.
+For authentication and lobby membership checks, the server uses the publishable key with the connecting user's access token. Durable world snapshots use a separate server-only `SUPABASE_SERVICE_ROLE_KEY` to call two narrowly scoped database RPC functions. That key must exist only in the server's secret environment: never put it in a `VITE_*` variable, browser bundle, repository, or client configuration. The RPC functions explicitly reject any JWT whose role is not `service_role`; direct table access is revoked from `anon` and `authenticated`, and RLS remains enabled.
+
+Each accepted player action is serialized per in-memory lobby session and committed to the snapshot table before the server broadcasts the new state or acknowledges the action. Snapshot revisions only move forward, preventing an older revision from overwriting a newer one. A lobby's world and player inventories are restored from the database after a server restart. This initial design assumes one active server process owns a lobby at a time; multi-instance distributed locking and conflict recovery are still pending.
 
 
 ## Server simulation core
@@ -63,3 +65,8 @@ The shared TypeScript domain module at src/game/simulation.ts is the first autho
 The resolver returns an accepted/rejected result and a new world revision. It never accepts a client-supplied inventory, reward, or final position. A network host must call this resolver only after authenticating the connection and checking that the player belongs to the target session.
 
 This module is a simulation core, not yet a deployed network server. The WebSocket transport needs a running host that authenticates JWTs, owns session instances, calls the resolver and broadcasts results.
+
+
+### Durable world storage
+
+Migration `202612300004_persist_lobby_world_snapshots.sql` creates `game_world_snapshots` and the restricted `siha_load_world_snapshot` / `siha_save_world_snapshot` RPCs. The server requires `SUPABASE_SERVICE_ROLE_KEY` in its private environment in addition to the publishable key. Store it in the hosting provider's secret manager; do not commit a real key. The server fails to start if the key is missing so it cannot silently run with volatile-only worlds.
