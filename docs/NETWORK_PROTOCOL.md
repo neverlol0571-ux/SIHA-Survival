@@ -18,6 +18,9 @@ Every request/event uses:
 
 | Kind | Direction | Purpose |
 |---|---|---|
+| `auth.authenticate` | client → server | Authenticate with a Supabase access token sent inside the encrypted WebSocket frame |
+| `auth.accepted` / `auth.rejected` | server → client | Authentication result |
+| `world.event` | server → clients | Authoritative world mutation event |
 | `session.join` | client → server | Request to join a session |
 | `session.leave` | client → server | Leave a session |
 | `session.snapshot.request` | client → server | Request current authoritative state |
