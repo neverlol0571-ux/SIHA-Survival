@@ -9,7 +9,8 @@
     "start:server": "tsx server/index.ts",
     "build": "tsc -b && tsc --noEmit -p server/tsconfig.json && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p server/tsconfig.json"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p server/tsconfig.json",
+    "test": "tsx --test server/*.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.90.0",
