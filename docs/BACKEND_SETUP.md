@@ -15,3 +15,9 @@ The database has `player_profiles`, `cloud_saves`, `game_lobbies`, and `lobby_me
 The HTML client wires email signup/sign-in, profile lookup, cloud save/load and open-lobby creation/listing. These still need end-to-end verification with a configured browser build and test account. Email confirmation depends on Supabase Auth settings.
 
 Supabase Realtime is not a trusted simulation server. Shared multiplayer state must be validated by a dedicated server/service.
+
+## Signup hardening
+
+The signup trigger sanitizes usernames and, if a requested name is already in use, derives a unique fallback from the new user's ID. Direct execution of the trigger function is revoked from `PUBLIC`, `anon`, and `authenticated`; it is intended to run only through the Auth trigger. The function keeps an empty `search_path` and uses schema-qualified table references.
+
+This reduces duplicate-name signup failures. End-to-end signup still needs verification with a test account; no test account is created automatically.
