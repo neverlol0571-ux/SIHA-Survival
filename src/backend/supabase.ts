@@ -11,3 +11,5 @@ export async function saveCloudProgress(saveData:Record<string,unknown>){const a
 export async function loadCloudProgress(){const a=api();const {data:u,error:ue}=await a.auth.getUser();if(ue)throw ue;if(!u.user)throw new Error("Authentication required.");const {data,error}=await a.from("cloud_saves").select("save_version,save_data,updated_at").eq("user_id",u.user.id).single();if(error)throw error;return data;}
 export async function createLobby(name:string){const {data,error}=await api().from("game_lobbies").insert({name:name.trim(),max_players:8}).select("id,name,status,max_players,created_at").single();if(error)throw error;return data;}
 export async function listOpenLobbies(){const {data,error}=await api().from("game_lobbies").select("id,name,status,max_players,created_at").eq("status","open").order("created_at",{ascending:false}).limit(25);if(error)throw error;return data;}
+
+export async function joinLobby(lobbyId:string){const {error}=await api().rpc("siha_join_lobby",{p_lobby_id:lobbyId});if(error)throw error;}
