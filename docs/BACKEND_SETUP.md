@@ -28,3 +28,20 @@ This reduces duplicate-name signup failures. End-to-end signup still needs verif
 Open lobbies can be listed by authenticated clients. Joining is performed through the `siha_join_lobby(uuid)` database function, which locks the lobby row, checks that the lobby is open, enforces capacity, and inserts the authenticated user as a player. Execute permission is granted only to the `authenticated` role; the function uses an empty search path and schema-qualified objects.
 
 This creates a safe lobby-membership primitive. It does not yet create a real-time simulation session or synchronize player movement.
+
+
+## Dedicated game server
+
+The server runs separately from the Vite browser client. For local development, set these server-only variables in the server process environment:
+
+- `SUPABASE_URL=https://vtqadnzyamxrcdifrxhj.supabase.co`
+- `SUPABASE_PUBLISHABLE_KEY=<project publishable key>`
+- `SUPABASE_SERVICE_ROLE_KEY=<server-only service role key>`
+- `PORT=3001`
+- `ALLOWED_ORIGINS=http://localhost:5173`
+
+The service-role key is needed only by the server to call the restricted world snapshot RPCs. Do not put it in `.env.local` variables prefixed with `VITE_`, browser JavaScript, an APK, or GitHub. Set it in the server host's secret manager. The server verifies players with their own access tokens and checks lobby membership under RLS; it uses the privileged key only for snapshot persistence.
+
+The server provides `GET /health` and WebSocket `/ws` using subprotocol `siha.v1`. A Dockerfile is included for container-based hosting. The image is not deployed by this repository, and no hosting provider or paid server has been selected.
+
+World snapshots are written before successful action acknowledgements and restored when the server starts a lobby session. The initial implementation is single-process per lobby; do not run multiple independent server replicas against the same lobbies until distributed session ownership is implemented.
