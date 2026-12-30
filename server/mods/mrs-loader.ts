@@ -402,7 +402,7 @@ export async function removeAndCommitMRSArchive(input: {
   if (!info.isDirectory() || info.isSymbolicLink()) fail("package path is not a real directory");
   const quarantineRoot = path.resolve(input.options.storageRoot, "quarantine");
   await ensurePrivateDirectory(quarantineRoot);
-  const tombstone = path.join(quarantineRoot, "removed-" + randomBytes(16).toString("hex"));
+  const tombstone = path.join(quarantineRoot, "removed-" + path.basename(target) + "-r" + plan.nextState.revision);
   await rename(target, tombstone);
   try {
     const persisted = await input.persistState(plan.nextState, input.currentState.revision);
