@@ -511,7 +511,10 @@ async function handleAuthenticatedMessage(
             player: resolved.result.player,
             revision: resolved.result.revision,
           });
-          const cellKey = resolved.result.player.position.x + "," + resolved.result.player.position.z;
+          const actionTarget = message.payload.action as PlayerAction;
+          const targetX = (actionTarget.type === "harvest" || actionTarget.type === "drink_water") && Number.isInteger(actionTarget.x) ? actionTarget.x! : resolved.result.player.position.x;
+          const targetZ = (actionTarget.type === "harvest" || actionTarget.type === "drink_water") && Number.isInteger(actionTarget.z) ? actionTarget.z! : resolved.result.player.position.z;
+          const cellKey = targetX + "," + targetZ;
           broadcast(session, "world.event", {
             event: resolved.result.event,
             dropped_bags: Object.values(session.world.droppedBags ?? {}), storage_containers: Object.values(session.world.storageContainers ?? {}), water_sources: Object.values(session.world.waterSources ?? {}),

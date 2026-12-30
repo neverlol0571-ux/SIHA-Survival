@@ -167,14 +167,15 @@ export class FirstPersonRenderer {
     const stop=()=>{this.dragging=false;};this.canvas.addEventListener("pointerup",stop);this.canvas.addEventListener("pointercancel",stop);this.canvas.addEventListener("pointerleave",stop);
   }
 
-  interactionTarget():{x:number;z:number}{
+  interactionTarget():{x:number;z:number;kind:"resource"|"water"|"none"}{
     const p=this.world.position();
     for(let distance=1;distance<=3;distance+=.5){
       const x=Math.floor(p.x+.5-Math.sin(this.yaw)*distance);
       const z=Math.floor(p.z+.5-Math.cos(this.yaw)*distance);
-      if(this.world.resourceAt(x,z)||this.world.waterAt(x,z))return {x,z};
+      if(this.world.resourceAt(x,z))return {x,z,kind:"resource"};
+      if(this.world.waterAt(x,z))return {x,z,kind:"water"};
     }
-    return {x:p.x,z:p.z};
+    return {x:p.x,z:p.z,kind:"none"};
   }
 
   direction(dx:number,dz:number):[number,number]{

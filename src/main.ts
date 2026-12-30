@@ -67,7 +67,7 @@ const renderer3d=new FirstPersonRenderer($("#world3d") as HTMLCanvasElement,{
 });
 let viewMode:"3d"|"map"="3d";
 $("#viewToggle").onclick=()=>{viewMode=viewMode==="3d"?"map":"3d";$("#world3d").classList.toggle("hidden",viewMode!=="3d");$("#map").classList.toggle("hidden",viewMode!=="map");$("#viewToggle").textContent=viewMode==="3d"?"КАРТА":"3D МИР";if(viewMode==="map")draw();};
-$("#interact3d").onclick=()=>{if(viewMode==="3d"){const target=renderer3d.interactionTarget();if(serverSessionId){if(gameConnection.connectionState==="connected")gameConnection.send("player.input",{action:{type:"harvest",x:target.x,z:target.z}},serverSessionId);}else if(collectAt(target.x,target.z))update();}};
+$("#interact3d").onclick=()=>{if(viewMode==="3d"){const target=renderer3d.interactionTarget();if(target.kind==="water"){if(serverSessionId){if(gameConnection.connectionState==="connected")gameConnection.send("player.input",{action:{type:"drink_water",x:target.x,z:target.z}},serverSessionId);}else{const key=target.x+","+target.z;if(hasLocalWater(target.x,target.z)&&(save.localWater[key]??100)>0&&save.thirst<100){save.localWater[key]=Math.max(0,(save.localWater[key]??100)-1);save.thirst=Math.min(100,save.thirst+35);persist();update();}}}else if(target.kind==="resource"){if(serverSessionId){if(gameConnection.connectionState==="connected")gameConnection.send("player.input",{action:{type:"harvest",x:target.x,z:target.z}},serverSessionId);}else if(collectAt(target.x,target.z))update();}}};
 function drawFullWorldMap(){
   const rect=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);
   if(!rect.width||!rect.height)return;

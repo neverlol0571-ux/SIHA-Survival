@@ -262,7 +262,9 @@ export function applyPlayerAction(world:SimulationWorld,playerId:string,action:P
     else nextPlayer.inventory.bandages++;
     Object.assign(nextPlayer,addExperience(nextPlayer,recipe.experience));event="item.crafted";
   }else if(action.type==="drink_water"){
-    const cell=key(player.position.x,player.position.z),source=waterSources[cell];
+    const targetX=action.x===undefined?player.position.x:action.x,targetZ=action.z===undefined?player.position.z:action.z;
+    if(!Number.isInteger(targetX)||!Number.isInteger(targetZ)||Math.abs(targetX-player.position.x)+Math.abs(targetZ-player.position.z)>3||targetX<0||targetZ<0||targetX>=world.width||targetZ>=world.depth)return{world,result:{accepted:false,code:"OUT_OF_BOUNDS",revision:world.revision}};
+    const cell=key(targetX,targetZ),source=waterSources[cell];
     if(!source||source.remaining<=0)return{world,result:{accepted:false,code:"NO_WATER",revision:world.revision}};
     if(nextPlayer.thirst>=100)return{world,result:{accepted:false,code:"INVALID_ACTION",revision:world.revision}};
     const remaining=source.remaining-1;waterSources={...waterSources,[cell]:{...source,remaining,...(remaining===0?{respawnAtTick:serverTick+Math.max(1,Math.floor(36_000/Math.max(1,Math.min(100,world.gatherRespawnMultiplier??1))))}:{})}};
