@@ -37,8 +37,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function hasExactKeys(value: Record<string, unknown>, allowed: readonly string[]): boolean {
+  const keys = Object.keys(value);
+  return keys.length === allowed.length && keys.every(key => allowed.includes(key));
+}
+
 function assertRequest(value: unknown): asserts value is MRSWorkerRequest {
   if (!isRecord(value) ||
+      !hasExactKeys(value, ["protocol", "requestId", "operation", "serverId", "modId", "expectedModuleSha256", "payload"]) ||
       value.protocol !== MRS_WORKER_PROTOCOL ||
       typeof value.requestId !== "string" || !UUID.test(value.requestId) ||
       !["validate", "prepare", "dispatch", "shutdown"].includes(String(value.operation)) ||
@@ -52,11 +58,13 @@ function assertRequest(value: unknown): asserts value is MRSWorkerRequest {
 
 function assertResponse(value: unknown): asserts value is MRSWorkerResponse {
   if (!isRecord(value) ||
+      !hasExactKeys(value, value.ok === true ? ["protocol", "requestId", "ok", "result"] : ["protocol", "requestId", "ok", "error"]) ||
       value.protocol !== MRS_WORKER_PROTOCOL ||
       typeof value.requestId !== "string" || !UUID.test(value.requestId) ||
       typeof value.ok !== "boolean" ||
-      (value.ok && "error" in value) ||
+      (value.ok && !("result" in value)) ||
       (!value.ok && (!isRecord(value.error) ||
+        !hasExactKeys(value.error, ["code", "message"]) ||
         typeof value.error.code !== "string" ||
         typeof value.error.message !== "string" ||
         value.error.message.length > 512))) {
