@@ -143,7 +143,7 @@ export function advanceSurvival(world: SimulationWorld, serverTick: number, rule
 
 /** Restore depleted resource nodes using trusted server ticks. Base respawn is one hour at 1x. */
 export function advanceResourceRespawns(world:SimulationWorld,serverTick:number,gatherRespawnMultiplier=1):SimulationWorld {
-  if(!Number.isSafeInteger(serverTick)||serverTick<=world.tick||!Number.isInteger(gatherRespawnMultiplier)||gatherRespawnMultiplier<1||gatherRespawnMultiplier>100)return world;
+  if(!Number.isSafeInteger(serverTick)||serverTick<world.tick||!Number.isInteger(gatherRespawnMultiplier)||gatherRespawnMultiplier<1||gatherRespawnMultiplier>100)return world;
   let resources=world.resources,changed=false;
   for(const [cell,node] of Object.entries(world.resources)){
     if(node.remaining!==0||!Number.isSafeInteger(node.respawnAtTick)||serverTick<(node.respawnAtTick as number))continue;
