@@ -97,3 +97,15 @@ Migration `202612300004_persist_lobby_world_snapshots.sql` creates `game_world_s
 - The server verifies the credential using a server-side password hash and constant-time comparison. The stored verifier belongs only in server secrets or a protected server-side table.
 - The creation endpoint must also verify the caller's Supabase access token and create the lobby under that authenticated identity.
 - This gate is not yet wired into the current lobby creation form. Do not treat the current form as password-protected and do not issue the one-time owner credential until the trusted endpoint and secret storage are implemented.
+
+
+## MRS world snapshot extensions
+
+The authoritative `session.snapshot` payload now includes two additive fields:
+
+- `mrs_objects`: array of mod-owned world objects with stable ID, kind, integer coordinates, owner mod ID and bounded metadata.
+- `mrs_rule_overrides`: map of namespaced rule keys to scalar values and the mod ID that supplied each override.
+
+Both fields are empty when the world has no MRS state, preserving compatibility with vanilla worlds. Clients must treat unknown future snapshot fields as additive and must not apply mod-supplied state as authoritative until the server has authenticated the active package set and delivered the matching package hashes. The server persists these fields as part of the world snapshot.
+
+Important: snapshot serialization is wired, but MRS commands are not yet produced by a live WASM worker or applied by the live server mutation queue. This extension makes persisted MRS state visible in snapshots once such state exists; it does not mean mods are executable today.
