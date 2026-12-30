@@ -207,6 +207,9 @@ async function loadOrCreateSession(lobbyId: string): Promise<Session> {
   if (pending) return pending;
 
   const loading = (async (): Promise<Session> => {
+    const { data: lobby, error: lobbyError } = await persistenceClient.from("game_lobbies").select("resource_multiplier,server_config").eq("id", lobbyId).maybeSingle();
+    if (lobbyError || !lobby) throw new Error("Could not load lobby settings.");
+    const serverConfig = validateServerConfig(lobby.server_config) ? lobby.server_config : configFromLegacyLobby(lobby.resource_multiplier);
     const { data, error } = await persistenceClient.rpc("siha_load_world_snapshot", {
       p_lobby_id: lobbyId,
     });
@@ -221,9 +224,6 @@ async function loadOrCreateSession(lobbyId: string): Promise<Session> {
         throw new Error("The saved world revision does not match its snapshot.");
       }
     } else {
-      const { data: lobby, error: lobbyError } = await persistenceClient.from("game_lobbies").select("resource_multiplier,server_config").eq("id", lobbyId).maybeSingle();
-      if (lobbyError || !lobby) throw new Error("Could not load lobby settings.");
-      const serverConfig = validateServerConfig(lobby.server_config) ? lobby.server_config : configFromLegacyLobby(lobby.resource_multiplier);
       world = createConfiguredSimulationWorld("lobby-" + lobbyId, serverConfig.map.seed || randomBytes(4).readUInt32BE(0), serverConfig);
       await saveWorldSnapshot(lobbyId, world);
     }
