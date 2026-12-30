@@ -50,7 +50,7 @@ export function planMRSModChange(
       !Array.isArray(current.installed)) return fail("invalid-state", "Persisted mod state is malformed.");
 
   const installed = current.installed.map(item => ({ ...item }));
-  const index = installed.findIndex(item => item.descriptor.id === operation.packageId);
+  let index = installed.findIndex(item => item.descriptor.id === operation.packageId);
   let requiresWorldMigration = false;
   let migrationId: string | undefined;
 
@@ -61,6 +61,7 @@ export function planMRSModChange(
       return fail("package-not-found", "A matching, validated, disabled package candidate from quarantine is required.");
     }
     installed.push(validatedCandidate);
+    index = installed.length - 1;
   }
 
   if (index < 0) return fail("package-not-found", "The requested package is not installed.");
