@@ -7,7 +7,7 @@ The six MRS stages are planned as substantial engineering milestones and are dev
 **Status: foundation implemented; integrated verification pending.**
 
 - `.mrs` archive profile and v2 manifest schema.
-- Canonical manifest encoding profile, SHA-256 payload digest and Ed25519 publisher signature verification.
+- Canonical manifest encoding with duplicate-key rejection, strict UTF-8/Unicode validation, SHA-256 payload digest and canonical Ed25519 signature encoding/verification.
 - ZIP restrictions, path safety, file count and expansion limits.
 - Version/API compatibility and manifest validation.
 
