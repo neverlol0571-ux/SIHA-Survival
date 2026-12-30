@@ -22,6 +22,7 @@ import {
   advanceSurvival,
   advanceResourceRespawns,
   normalizePlayerInventory,
+  COMPONENT_ITEMS,
   emptyInventory,
   type PlayerAction,
   type SimulationWorld,
@@ -126,8 +127,9 @@ function parseRawData(data: RawData): string {
 function isPlayerAction(value: unknown): value is PlayerAction {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const action = value as Record<string, unknown>;
-  if (["harvest","eat_berries","build_shelter","build_campfire","build_chest","loot_bag","respawn","craft_stone_axe","craft_stone_pickaxe","craft_bandage","use_bandage","drink_water"].includes(action.type as string)) return true;
-  if ((action.type==="deposit_item"||action.type==="withdraw_item") && typeof action.item==="string" && ["wood","stone","berries","fiber","metal_fragments","scrap","bandages","water_bottle"].includes(action.item) && Number.isSafeInteger(action.amount) && Number(action.amount)>0 && Number(action.amount)<=99999) return true;
+  if (["harvest","eat_berries","build_shelter","build_campfire","build_chest","build_recycler","loot_bag","respawn","craft_stone_axe","craft_stone_pickaxe","craft_bandage","use_bandage","drink_water"].includes(action.type as string)) return true;
+  if ((action.type==="deposit_item"||action.type==="withdraw_item") && typeof action.item==="string" && ["wood","stone","berries","fiber","metal_fragments","scrap",...COMPONENT_ITEMS,"bandages","water_bottle"].includes(action.item) && Number.isSafeInteger(action.amount) && Number(action.amount)>0 && Number(action.amount)<=99999) return true;
+  if (action.type === "recycle_item") return typeof action.item === "string" && COMPONENT_ITEMS.includes(action.item as typeof COMPONENT_ITEMS[number]) && Number.isSafeInteger(action.amount) && Number(action.amount) > 0 && Number(action.amount) <= 99999;
   if (action.type !== "move") return false;
   return Number.isInteger(action.dx) && Number.isInteger(action.dz)
     && [-1, 0, 1].includes(action.dx as number)
@@ -220,7 +222,7 @@ async function loadOrCreateSession(lobbyId: string): Promise<Session> {
       if (!isRecord(data) || !isSimulationWorld(data.world_data, lobbyId)) {
         throw new Error("The saved world snapshot is invalid.");
       }
-      world = { ...hydrateWorldSnapshot(data.world_data), resourceMultiplier: serverConfig.economy.resourceMultiplier, gatherRespawnMultiplier: serverConfig.economy.gatherRespawnMultiplier, scrapMultiplier: serverConfig.economy.scrapMultiplier };
+      world = { ...hydrateWorldSnapshot(data.world_data), resourceMultiplier: serverConfig.economy.resourceMultiplier, gatherRespawnMultiplier: serverConfig.economy.gatherRespawnMultiplier, scrapMultiplier: serverConfig.economy.scrapMultiplier, componentMultiplier: serverConfig.economy.componentMultiplier, recyclerMultiplier: serverConfig.economy.recyclerMultiplier };
       if (Number(data.revision) !== world.revision) {
         throw new Error("The saved world revision does not match its snapshot.");
       }
