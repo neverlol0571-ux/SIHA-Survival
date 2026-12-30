@@ -63,7 +63,7 @@ export async function commitMRSServerState(input: {
   serviceClient: SupabaseClient;
   lobbyId: string;
   actorUserId: string | null;
-  operation: MRSModOperation;
+  operation: MRSModOperation | { kind: "activate"; packageId: string };
   expectedRevision: number;
   nextState: MRSServerModState;
 }): Promise<boolean> {
@@ -128,12 +128,12 @@ export function createMRSActivationStore(serviceClient: SupabaseClient): MRSActi
       });
       if (error || data !== true) throw new Error("Could not restore the world from the MRS backup.");
     },
-    async commitState({ lobbyId, expectedRevision, nextState, packageId }) {
+    async commitState({ lobbyId, expectedRevision, nextState, packageId, operation }) {
       return commitMRSServerState({
         serviceClient,
         lobbyId,
         actorUserId: null,
-        operation: { kind: "enable", packageId },
+        operation: { kind: operation, packageId },
         expectedRevision,
         nextState,
       });
