@@ -14,7 +14,7 @@ The command compiles the module with Wasmtime and checks:
 - module size is within the 32 MiB intake limit;
 - imports are functions only, from mrs_host_v1, with exact ABI signatures;
 - exported linear memory has an explicit maximum no larger than 128 MiB;
-- exported tables have explicit maxima no larger than 100,000 elements;
+- one exported linear memory has an explicit maximum no larger than 128 MiB; extra exported objects are rejected;
 - required MRS ABI functions exist with exact signatures;
 - unknown exports/imports are rejected.
 
