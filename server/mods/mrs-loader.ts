@@ -411,6 +411,7 @@ export async function removeAndCommitMRSArchive(input: {
     await rename(tombstone, target);
     throw error;
   }
-  await rm(tombstone, { recursive: true, force: true });
+  // Keep the removed package in quarantine. A later activation rollback may
+  // need the exact prior bytes; retention cleanup is a separate maintenance job.
   return plan.nextState;
 }
