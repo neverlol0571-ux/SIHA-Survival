@@ -8,7 +8,7 @@ Base path: `/admin/lobbies/{lobbyId}/mods`
 
 `GET /admin/lobbies/{lobbyId}/mods`
 
-Returns the durable MRS revision, pending-restart flag and installed package descriptors.
+Returns the durable MRS revision, pending-restart flag, desired installed package descriptors, last successfully active package snapshot (`active_installed`) and active-set fingerprint.
 
 ## Install a package
 
