@@ -103,7 +103,7 @@ export class MRSWorkerProcess {
     child.stderr.on("data", chunk => {
       const text = Buffer.from(chunk).toString("utf8");
       this.stderrBytes += Buffer.byteLength(text);
-      this.stderrTail = (this.stderrTail + text).slice(-this.maxStderrBytes);
+      this.stderrTail = this.maxStderrBytes === 0 ? "" : (this.stderrTail + text).slice(-this.maxStderrBytes);
       if (this.stderrBytes > this.maxStderrBytes) {
         this.poison(new MRSWorkerFailure("MRS worker exceeded its diagnostic output budget.", "WORKER_BACKPRESSURE"));
       }
