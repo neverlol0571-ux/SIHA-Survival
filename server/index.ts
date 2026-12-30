@@ -121,7 +121,7 @@ function parseRawData(data: RawData): string {
 function isPlayerAction(value: unknown): value is PlayerAction {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const action = value as Record<string, unknown>;
-  if (action.type === "harvest" || action.type === "eat_berries" || action.type === "build_shelter") return true;
+  if (["harvest","eat_berries","build_shelter","build_campfire","loot_bag","respawn"].includes(action.type as string)) return true;
   if (action.type !== "move") return false;
   return Number.isInteger(action.dx) && Number.isInteger(action.dz)
     && [-1, 0, 1].includes(action.dx as number)
@@ -155,7 +155,7 @@ function serializeWorldSnapshot(world: SimulationWorld): SimulationWorld {
     const original = generated.resources[cell];
     if (!original || original.remaining !== node.remaining) changedResources[cell] = node;
   }
-  return { ...world, resources: changedResources };
+  return { ...world, resources: changedResources, droppedBags: world.droppedBags ?? {} };
 }
 
 function hydrateWorldSnapshot(snapshot: SimulationWorld): SimulationWorld {
@@ -248,6 +248,7 @@ function snapshotFor(session: Session, currentPlayerId: string): Record<string, 
     bounds: { min_x: 0, max_x: world.width - 1, min_z: 0, max_z: world.depth - 1 },
     players: Object.values(world.players),
     resources: Object.values(world.resources),
+    dropped_bags: Object.values(world.droppedBags ?? {}),
     structures: Object.values(world.structures),
     mrs_objects: Object.values(extended.mrsObjects ?? {}),
     mrs_rule_overrides: extended.mrsRuleOverrides ?? {},
@@ -467,6 +468,7 @@ async function handleAuthenticatedMessage(
           const cellKey = resolved.result.player.position.x + "," + resolved.result.player.position.z;
           broadcast(session, "world.event", {
             event: resolved.result.event,
+            dropped_bags: Object.values(session.world.droppedBags ?? {}),
             player_id: state.user!.id,
             revision: resolved.result.revision,
             resource: session.world.resources[cellKey] ?? null,
