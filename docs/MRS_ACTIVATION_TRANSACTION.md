@@ -4,10 +4,10 @@
 
 ## Transaction order
 
-1. Load and validate the pending server-owned mod state and resolve dependencies/capabilities.
+1. Load and validate the pending server-owned mod state, including `activeInstalled` (the last successfully active set), and resolve the desired dependencies/capabilities.
 2. Load the authoritative world snapshot.
 3. Create an immutable local backup containing the exact MRS state and world snapshot. The backup has a SHA-256 manifest, private directory/file permissions, and bounded verification when read.
-4. If any enabled mod changes world generation, maps, POIs or rules, require a migration host. It must return a structurally valid world with a strictly newer revision.
+4. Compare the prior `activeInstalled` set with the desired enabled set. If a world-affecting mod is added, removed, disabled or updated, require a migration host with both old and new mod sets. It must return a structurally valid world with a strictly newer revision.
 5. Persist the migrated world snapshot.
 6. Ask the WASM runtime host to prepare the resolved mod set with explicit memory, fuel, output and wall-clock budgets.
 7. Activate only at a simulation tick boundary.
@@ -15,7 +15,7 @@
 
 ## Failure behavior
 
-If migration, preparation, activation or state commit fails, the coordinator asks the runtime host to restore the previous runtime and restores the backup world using a new, higher database revision. It never rewinds the authoritative world revision. If automatic rollback itself fails, it raises `MRSActivationRollbackError` and preserves the backup for manual recovery.
+If migration, preparation, activation or state commit fails, the coordinator asks the runtime host to restore the previous runtime using `activeInstalled` (including packages retained in quarantine) and restores the backup world using a new, higher database revision. It never rewinds the authoritative world revision. If automatic rollback itself fails, it raises `MRSActivationRollbackError` and preserves the backup for manual recovery.
 
 Removed package directories are retained in quarantine with a name tied to the package directory and state revision. They are not immediately deleted, so a later rollback can recover the exact package bytes. A separate retention/garbage-collection policy is still required.
 
