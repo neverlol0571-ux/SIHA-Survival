@@ -62,15 +62,18 @@ export function planMRSModChange(
     }
     installed.push(validatedCandidate);
     index = installed.length - 1;
-    migrationId = validatedCandidate.descriptor.world.migrationId;
-    requiresWorldMigration = validatedCandidate.descriptor.world.providesCustomGenerator ||
-      validatedCandidate.descriptor.world.providesCustomMap || validatedCandidate.descriptor.world.providesPoi ||
-      validatedCandidate.descriptor.overrides.length > 0;
   }
 
   if (index < 0) return fail("package-not-found", "The requested package is not installed.");
 
-  if (operation.kind === "enable") installed[index] = { ...installed[index], enabled: true };
+  if (operation.kind === "enable") {
+    const target = installed[index];
+    migrationId = target.descriptor.world.migrationId;
+    requiresWorldMigration = target.descriptor.world.providesCustomGenerator ||
+      target.descriptor.world.providesCustomMap || target.descriptor.world.providesPoi ||
+      target.descriptor.overrides.length > 0;
+    installed[index] = { ...target, enabled: true };
+  }
   if (operation.kind === "disable" || operation.kind === "remove") {
     const target = installed[index];
     const dependents = installed.filter(item => item.enabled && item.descriptor.dependencies.some(dep =>
