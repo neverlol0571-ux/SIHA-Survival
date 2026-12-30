@@ -39,6 +39,7 @@ export function planMRSModChange(
   operation: MRSModOperation,
   actorIsOwner: boolean,
   nowIso: string,
+  validatedCandidate?: MRSInstalledMod,
 ): MRSChangePlan {
   const fail = (reason: NonNullable<MRSChangePlan["reason"]>, detail: string): MRSChangePlan => ({
     accepted: false, reason, detail, requiresWorldMigration: false, requiresRestart: false,
@@ -51,10 +52,15 @@ export function planMRSModChange(
   const installed = current.installed.map(item => ({ ...item }));
   const index = installed.findIndex(item => item.descriptor.id === operation.packageId);
   let requiresWorldMigration = false;
+  let migrationId: string | undefined;
 
   if (operation.kind === "install") {
     if (index >= 0) return fail("package-already-installed", "This package ID is already installed; use update workflow.");
-    return fail("package-not-found", "Install requires a package that has already passed quarantine validation and been supplied to the trusted host.");
+    if (!validatedCandidate || validatedCandidate.descriptor.id !== operation.packageId ||
+        validatedCandidate.archiveHash !== operation.archiveHash || validatedCandidate.enabled) {
+      return fail("package-not-found", "A matching, validated, disabled package candidate from quarantine is required.");
+    }
+    installed.push(validatedCandidate);
   }
 
   if (index < 0) return fail("package-not-found", "The requested package is not installed.");
@@ -66,6 +72,7 @@ export function planMRSModChange(
       dep.id === target.descriptor.id && !dep.optional));
     if (dependents.length) return fail("dependency-still-required",
       `Cannot change ${target.descriptor.id}; enabled dependents require it: ${dependents.map(x => x.descriptor.id).join(", ")}.`);
+    migrationId = target.descriptor.world.migrationId;
     requiresWorldMigration = target.descriptor.world.providesCustomGenerator ||
       target.descriptor.world.providesCustomMap || target.descriptor.world.providesPoi ||
       target.descriptor.overrides.length > 0;
@@ -76,7 +83,7 @@ export function planMRSModChange(
   const resolution = resolveMRSModSet(installed);
   if (!resolution.result) return fail("activation-invalid",
     resolution.errors.map(error => `${error.code}: ${error.modId} ${error.detail}`).join(" "));
-  if (requiresWorldMigration && !installed.some(item => item.enabled && item.descriptor.world.migrationId)) {
+  if (requiresWorldMigration && !migrationId) {
     return fail("migration-required", "This change affects world content or rules and needs an explicit, validated migration or a fresh world.");
   }
 
