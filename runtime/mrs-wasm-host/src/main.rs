@@ -51,13 +51,27 @@ fn validate(path: &Path) -> Result<ValidationReport> {
     }
 
     let mut config = Config::new();
-    config.consume_fuel(true);
+    // Keep the accepted instruction set and fuel behavior stable across hosts.
+    config
+        .consume_fuel(true)
+        .memory_init_cow(false)
+        .max_wasm_stack(512 * 1024)
+        .wasm_memory64(false)
+        .wasm_multi_memory(false)
+        .wasm_relaxed_simd(false);
     let engine = Engine::new(&config).context("cannot initialize Wasmtime engine")?;
     let module = Module::from_file(&engine, path).context("module failed WebAssembly validation/compilation")?;
 
     let mut import_count = 0usize;
+    let mut seen_imports = std::collections::BTreeSet::new();
     for import in module.imports() {
         import_count += 1;
+        if import_count > 64 {
+            bail!("module exceeds the 64-import ABI limit");
+        }
+        if !seen_imports.insert((import.module().to_string(), import.name().to_string())) {
+            bail!("duplicate imported function name");
+        }
         if import.module() != "mrs_host_v1" {
             bail!("forbidden import module: {}", import.module());
         }
@@ -75,6 +89,9 @@ fn validate(path: &Path) -> Result<ValidationReport> {
     let mut function_exports = std::collections::BTreeSet::new();
 
     for export in module.exports() {
+        if seen_exports.len() >= 64 {
+            bail!("module exceeds the 64-export ABI limit");
+        }
         if !seen_exports.insert(export.name().to_string()) {
             bail!("duplicate export name");
         }
@@ -95,12 +112,6 @@ fn validate(path: &Path) -> Result<ValidationReport> {
                     bail!("unknown function export or invalid signature: {}", export.name());
                 }
                 function_exports.insert(export.name().to_string());
-            }
-            ExternType::Table(table) => {
-                let maximum = table.maximum().context("tables must declare a maximum")?;
-                if maximum > MAX_TABLE_ELEMENTS || table.minimum() > maximum {
-                    bail!("table exceeds configured element limit");
-                }
             }
             _ => bail!("unsupported exported WebAssembly object: {}", export.name()),
         }
