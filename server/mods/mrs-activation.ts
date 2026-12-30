@@ -27,7 +27,7 @@ export interface MRSRuntimeHost {
     };
   }): Promise<MRSPreparedRuntime>;
   activateAtSimulationBoundary(lobbyId: string, prepared: MRSPreparedRuntime): Promise<MRSActiveRuntime>;
-  restorePrevious(lobbyId: string, previous: MRSActiveRuntime | null, previousMods: MRSInstalledMod[], storageRoot: string): Promise<void>;
+  restorePrevious(lobbyId: string, previous: MRSActiveRuntime | null, previousMods: MRSInstalledMod[], storageRoot: string, pendingStateRevision: number): Promise<void>;
   discardPrepared(prepared: MRSPreparedRuntime): Promise<void>;
 }
 
@@ -213,7 +213,7 @@ export async function activatePendingMRSSet(input: {
     return { state: nextState, activeRuntime, backup, migrated: worldChanged };
   } catch (originalError) {
     try {
-      if (runtimeChanged) await input.runtime.restorePrevious(input.lobbyId, previousRuntime, state.activeInstalled, input.storageRoot);
+      if (runtimeChanged) await input.runtime.restorePrevious(input.lobbyId, previousRuntime, state.activeInstalled, input.storageRoot, state.revision);
       if (worldChanged) await input.store.restoreWorld(input.lobbyId, oldWorld, oldWorld.revision + 1);
       if (prepared) await input.runtime.discardPrepared(prepared);
     } catch (rollbackError) {
