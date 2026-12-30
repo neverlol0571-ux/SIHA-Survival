@@ -1,16 +1,16 @@
 import type { WorldPoint } from "./world";
 
 export type ResourceKind = "wood" | "stone" | "berries" | "fiber" | "metal_fragments" | "scrap";
-export type InventoryItem = ResourceKind | "bandages";
+export type InventoryItem = ResourceKind | "bandages" | "water_bottle";
 export type PlayerInventory = Record<InventoryItem, number>;
 export type PlayerEquipment = { stoneAxeDurability: number; stonePickaxeDurability: number };
-export const INVENTORY_ITEMS: readonly InventoryItem[] = ["wood","stone","berries","fiber","metal_fragments","scrap","bandages"];
+export const INVENTORY_ITEMS: readonly InventoryItem[] = ["wood","stone","berries","fiber","metal_fragments","scrap","bandages","water_bottle"];
 export const CRAFTING_RECIPES = {
   stone_axe: { cost: { wood: 5, stone: 3, fiber: 2 }, durability: 50, experience: 15 },
   stone_pickaxe: { cost: { wood: 4, stone: 5, fiber: 2 }, durability: 50, experience: 15 },
   bandage: { cost: { fiber: 3, berries: 2 }, durability: 0, experience: 8 },
 } as const;
-export function emptyInventory(): PlayerInventory { return { wood:0,stone:0,berries:0,fiber:0,metal_fragments:0,scrap:0,bandages:0 }; }
+export function emptyInventory(): PlayerInventory { return { wood:0,stone:0,berries:0,fiber:0,metal_fragments:0,scrap:0,bandages:0,water_bottle:0 }; }
 export function normalizePlayerInventory(value: unknown): PlayerInventory {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string,unknown> : {};
   const result = emptyInventory();
@@ -31,19 +31,23 @@ export type PlayerState = {
 };
 export type ResourceNode = { id: string; kind: ResourceKind; x: number; z: number; remaining: number };
 export type Structure = { id: string; kind: "shelter" | "campfire"; x: number; z: number; ownerId: string };
+export type StorageContainer = { id:string; kind:"wooden_chest"; x:number; z:number; ownerId:string; inventory:PlayerInventory; capacity:number };
+export type WaterSource = { id:string; x:number; z:number; remaining:number; capacity:number };
 export type DroppedBag = { id: string; x: number; z: number; ownerId: string; inventory: PlayerInventory; createdTick: number };
 export type SimulationWorld = {
   worldId: string; seed: number; width: number; depth: number; tick: number; revision: number;
   resourceMultiplier: number; players: Record<string, PlayerState>;
   resources: Record<string, ResourceNode>; structures: Record<string, Structure>;
+  storageContainers: Record<string,StorageContainer>; waterSources: Record<string,WaterSource>;
   droppedBags: Record<string, DroppedBag>;
 };
 export type PlayerAction =
   | { type: "move"; dx: -1 | 0 | 1; dz: -1 | 0 | 1 }
-  | { type: "harvest" | "eat_berries" | "build_shelter" | "build_campfire" | "loot_bag" | "respawn" | "craft_stone_axe" | "craft_stone_pickaxe" | "craft_bandage" | "use_bandage" };
+  | { type: "harvest" | "eat_berries" | "build_shelter" | "build_campfire" | "build_chest" | "loot_bag" | "respawn" | "craft_stone_axe" | "craft_stone_pickaxe" | "craft_bandage" | "use_bandage" | "drink_water" }
+  | { type: "deposit_item" | "withdraw_item"; item: InventoryItem; amount: number };
 export type ActionResult =
   | { accepted: true; revision: number; player: PlayerState; event: string; bag?: DroppedBag }
-  | { accepted: false; code: "PLAYER_NOT_FOUND" | "INVALID_ACTION" | "OUT_OF_BOUNDS" | "COOLDOWN" | "NO_RESOURCE" | "INSUFFICIENT_RESOURCES" | "OCCUPIED" | "PLAYER_DEAD" | "PLAYER_ALIVE" | "RESPAWN_NOT_READY" | "NO_DROPPED_BAG" | "INVENTORY_LIMIT"; revision: number };
+  | { accepted: false; code: "PLAYER_NOT_FOUND" | "INVALID_ACTION" | "OUT_OF_BOUNDS" | "COOLDOWN" | "NO_RESOURCE" | "INSUFFICIENT_RESOURCES" | "OCCUPIED" | "PLAYER_DEAD" | "PLAYER_ALIVE" | "RESPAWN_NOT_READY" | "NO_DROPPED_BAG" | "INVENTORY_LIMIT" | "NO_WATER" | "NO_CONTAINER" | "NOT_CONTAINER_OWNER" | "CONTAINER_FULL" | "CONTAINER_EMPTY"; revision: number };
 
 const key = (x: number, z: number) => x + "," + z;
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
@@ -57,14 +61,14 @@ export function normalizeResourceMultiplier(value: unknown): number {
 }
 export function createSimulationWorld(worldId: string, seed: number, width = 128, depth = 128, resourceMultiplier = 1): SimulationWorld {
   const w = clamp(Math.floor(width), 16, 2048), d = clamp(Math.floor(depth), 16, 2048);
-  const resources: Record<string, ResourceNode> = {};
+  const resources: Record<string, ResourceNode> = {};\n  const waterSources:Record<string,WaterSource>={};
   for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) {
     if (Math.abs(x - Math.floor(w / 2)) < 3 && Math.abs(z - Math.floor(d / 2)) < 3) continue;
-    const roll = random01(seed, x, z);
+    const roll = random01(seed, x, z);\n    if(roll<.0035)waterSources[key(x,z)]={id:"water-"+key(x,z),x,z,remaining:100,capacity:100};
     const kind: ResourceKind | null = roll > .965 ? "wood" : roll > .94 ? "stone" : roll > .91 ? "berries" : roll > .885 ? "fiber" : roll > .865 ? "metal_fragments" : roll > .85 ? "scrap" : null;
     if (kind) resources[key(x,z)] = { id: "res-" + key(x,z), kind, x, z, remaining: kind === "wood" ? 3 : 2 };
   }
-  return { worldId, seed, width:w, depth:d, tick:0, revision:0, resourceMultiplier:normalizeResourceMultiplier(resourceMultiplier), players:{}, resources, structures:{}, droppedBags:{} };
+  return { worldId, seed, width:w, depth:d, tick:0, revision:0, resourceMultiplier:normalizeResourceMultiplier(resourceMultiplier), players:{}, resources, structures:{}, storageContainers:{}, waterSources, droppedBags:{} };
 }
 export function addPlayer(world: SimulationWorld, playerId: string): SimulationWorld {
   if (!playerId || playerId.length > 128) throw new Error("Invalid player id.");
@@ -117,7 +121,7 @@ export function advanceSurvival(world: SimulationWorld, serverTick: number): Sim
 export function applyPlayerAction(world:SimulationWorld,playerId:string,action:PlayerAction,serverTick:number):{world:SimulationWorld;result:ActionResult}{
   const player=world.players[playerId];
   if(!player)return{world,result:{accepted:false,code:"PLAYER_NOT_FOUND",revision:world.revision}};
-  if(!action||typeof action!=="object"||!["move","harvest","eat_berries","build_shelter","build_campfire","loot_bag","respawn","craft_stone_axe","craft_stone_pickaxe","craft_bandage","use_bandage"].includes(action.type))
+  if(!action||typeof action!=="object"||!["move","harvest","eat_berries","build_shelter","build_campfire","build_chest","loot_bag","respawn","craft_stone_axe","craft_stone_pickaxe","craft_bandage","use_bandage","drink_water","deposit_item","withdraw_item"].includes(action.type))
     return{world,result:{accepted:false,code:"INVALID_ACTION",revision:world.revision}};
   if(action.type==="respawn"){
     if(player.alive)return{world,result:{accepted:false,code:"PLAYER_ALIVE",revision:world.revision}};
@@ -130,7 +134,7 @@ export function applyPlayerAction(world:SimulationWorld,playerId:string,action:P
   const cooldown=action.type==="move"?2:5;
   if(!Number.isInteger(serverTick)||serverTick-player.lastActionTick<cooldown)return{world,result:{accepted:false,code:"COOLDOWN",revision:world.revision}};
   let nextPlayer:PlayerState={...player,position:{...player.position},inventory:normalizePlayerInventory(player.inventory),equipment:{stoneAxeDurability:player.equipment?.stoneAxeDurability??0,stonePickaxeDurability:player.equipment?.stonePickaxeDurability??0},experience:player.experience??0,level:player.level??1,lastActionTick:serverTick};
-  let resources=world.resources,structures=world.structures,droppedBags=world.droppedBags??{},event="";
+  let resources=world.resources,structures=world.structures,droppedBags=world.droppedBags??{},storageContainers=world.storageContainers??{},waterSources=world.waterSources??{},event="";
   if(action.type==="move"){
     if(![-1,0,1].includes(action.dx)||![-1,0,1].includes(action.dz)||(action.dx===0&&action.dz===0)||(action.dx!==0&&action.dz!==0))
       return{world,result:{accepted:false,code:"INVALID_ACTION",revision:world.revision}};
@@ -151,14 +155,15 @@ export function applyPlayerAction(world:SimulationWorld,playerId:string,action:P
   }else if(action.type==="eat_berries"){
     if(player.inventory.berries<1)return{world,result:{accepted:false,code:"INSUFFICIENT_RESOURCES",revision:world.revision}};
     nextPlayer.inventory.berries--;nextPlayer.hunger=Math.min(100,player.hunger+20);nextPlayer.thirst=Math.min(100,player.thirst+8);event="player.ate";
-  }else if(action.type==="build_shelter"||action.type==="build_campfire"){
-    const cell=key(player.position.x,player.position.z),kind=action.type==="build_shelter"?"shelter":"campfire";
-    const wood=kind==="shelter"?8:5,stone=kind==="shelter"?4:2;
-    if(structures[cell])return{world,result:{accepted:false,code:"OCCUPIED",revision:world.revision}};
+  }else if(action.type==="build_shelter"||action.type==="build_campfire"||action.type==="build_chest"){
+    const cell=key(player.position.x,player.position.z),kind=action.type==="build_shelter"?"shelter":action.type==="build_campfire"?"campfire":"chest";
+    const wood=kind==="shelter"?8:kind==="campfire"?5:12,stone=kind==="shelter"?4:kind==="campfire"?2:4;
+    if(structures[cell]||storageContainers[cell])return{world,result:{accepted:false,code:"OCCUPIED",revision:world.revision}};
     if(player.inventory.wood<wood||player.inventory.stone<stone)return{world,result:{accepted:false,code:"INSUFFICIENT_RESOURCES",revision:world.revision}};
     nextPlayer.inventory.wood-=wood;nextPlayer.inventory.stone-=stone;if(kind==="shelter")nextPlayer.shelters++;
-    structures={...structures,[cell]:{id:kind+"-"+cell,kind,x:player.position.x,z:player.position.z,ownerId:playerId}};
-    Object.assign(nextPlayer,addExperience(nextPlayer,20));event=kind==="shelter"?"structure.built":"structure.campfire_built";
+    if(kind==="chest")storageContainers={...storageContainers,[cell]:{id:"chest-"+cell,kind:"wooden_chest",x:player.position.x,z:player.position.z,ownerId:playerId,inventory:emptyInventory(),capacity:300}};
+    else structures={...structures,[cell]:{id:kind+"-"+cell,kind,x:player.position.x,z:player.position.z,ownerId:playerId}};
+    Object.assign(nextPlayer,addExperience(nextPlayer,20));event=kind==="shelter"?"structure.built":kind==="campfire"?"structure.campfire_built":"storage.chest_built";
   }else if(action.type==="loot_bag"){
     const bag=Object.values(droppedBags).find(item=>item.x===player.position.x&&item.z===player.position.z);
     if(!bag)return{world,result:{accepted:false,code:"NO_DROPPED_BAG",revision:world.revision}};
@@ -174,11 +179,35 @@ export function applyPlayerAction(world:SimulationWorld,playerId:string,action:P
     else if(action.type==="craft_stone_pickaxe")nextPlayer.equipment.stonePickaxeDurability=CRAFTING_RECIPES.stone_pickaxe.durability;
     else nextPlayer.inventory.bandages++;
     Object.assign(nextPlayer,addExperience(nextPlayer,recipe.experience));event="item.crafted";
+  }else if(action.type==="drink_water"){
+    const cell=key(player.position.x,player.position.z),source=waterSources[cell];
+    if(!source||source.remaining<=0)return{world,result:{accepted:false,code:"NO_WATER",revision:world.revision}};
+    if(nextPlayer.thirst>=100)return{world,result:{accepted:false,code:"INVALID_ACTION",revision:world.revision}};
+    waterSources={...waterSources,[cell]:{...source,remaining:source.remaining-1}};
+    nextPlayer.thirst=Math.min(100,nextPlayer.thirst+35);event="player.drank_water";
+  }else if(action.type==="deposit_item"||action.type==="withdraw_item"){
+    if(!INVENTORY_ITEMS.includes(action.item)||!Number.isSafeInteger(action.amount)||action.amount<1||action.amount>99999)
+      return{world,result:{accepted:false,code:"INVALID_ACTION",revision:world.revision}};
+    const cell=key(player.position.x,player.position.z),container=storageContainers[cell];
+    if(!container)return{world,result:{accepted:false,code:"NO_CONTAINER",revision:world.revision}};
+    if(container.ownerId!==playerId)return{world,result:{accepted:false,code:"NOT_CONTAINER_OWNER",revision:world.revision}};
+    const boxInventory=normalizePlayerInventory(container.inventory);
+    if(action.type==="deposit_item"){
+      if(nextPlayer.inventory[action.item]<action.amount)return{world,result:{accepted:false,code:"INSUFFICIENT_RESOURCES",revision:world.revision}};
+      const used=Object.values(boxInventory).reduce((a,b)=>a+b,0);
+      if(used+action.amount>container.capacity)return{world,result:{accepted:false,code:"CONTAINER_FULL",revision:world.revision}};
+      nextPlayer.inventory[action.item]-=action.amount;boxInventory[action.item]+=action.amount;
+    }else{
+      if(boxInventory[action.item]<action.amount)return{world,result:{accepted:false,code:"CONTAINER_EMPTY",revision:world.revision}};
+      if(nextPlayer.inventory[action.item]+action.amount>99999)return{world,result:{accepted:false,code:"INVENTORY_LIMIT",revision:world.revision}};
+      boxInventory[action.item]-=action.amount;nextPlayer.inventory[action.item]+=action.amount;
+    }
+    storageContainers={...storageContainers,[cell]:{...container,inventory:boxInventory}};event=action.type==="deposit_item"?"storage.item_deposited":"storage.item_withdrawn";
   }else if(action.type==="use_bandage"){
     if(nextPlayer.inventory.bandages<1)return{world,result:{accepted:false,code:"INSUFFICIENT_RESOURCES",revision:world.revision}};
     if(nextPlayer.health>=100)return{world,result:{accepted:false,code:"INVALID_ACTION",revision:world.revision}};
     nextPlayer.inventory.bandages--;nextPlayer.health=Math.min(100,nextPlayer.health+35);Object.assign(nextPlayer,addExperience(nextPlayer,3));event="player.healed";
   }
-  const nextWorld:SimulationWorld={...world,tick:Math.max(world.tick,serverTick),revision:world.revision+1,players:{...world.players,[playerId]:nextPlayer},resources,structures,droppedBags};
+  const nextWorld:SimulationWorld={...world,tick:Math.max(world.tick,serverTick),revision:world.revision+1,players:{...world.players,[playerId]:nextPlayer},resources,structures,storageContainers,waterSources,droppedBags};
   return{world:nextWorld,result:{accepted:true,revision:nextWorld.revision,player:nextPlayer,event}};
 }
