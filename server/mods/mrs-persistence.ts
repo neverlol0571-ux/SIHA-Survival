@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { MRSModOperation, MRSServerModState } from "../../src/mods/mrs-server-state.js";
 import type { MRSHash } from "../../src/mods/mrs-runtime-contract.js";
+import type { SimulationWorld } from "../../src/game/simulation.js";
+import type { MRSActivationStore } from "./mrs-activation.js";
 
 function canonical(value: unknown): string {
   if (value === null || typeof value === "boolean" || typeof value === "string") return JSON.stringify(value);
@@ -77,4 +79,61 @@ export async function commitMRSServerState(input: {
   });
   if (error) throw new Error("Could not commit the server's MRS state.");
   return data === true;
+}
+
+
+/** Adapts the server-only Supabase RPCs to the transactional MRS activator. */
+export function createMRSActivationStore(serviceClient: SupabaseClient): MRSActivationStore {
+  const loadWorld = async (lobbyId: string): Promise<SimulationWorld> => {
+    const { data, error } = await serviceClient.rpc("siha_load_world_snapshot", { p_lobby_id: lobbyId });
+    if (error || !data || typeof data !== "object" || !("world_data" in data)) {
+      throw new Error("Could not load the authoritative world for MRS activation.");
+    }
+    const world = (data as { world_data: unknown }).world_data as SimulationWorld;
+    if (!world || world.worldId !== "lobby-" + lobbyId ||
+        !Number.isSafeInteger(world.revision) || !world.players || !world.resources || !world.structures) {
+      throw new Error("The authoritative world snapshot is malformed.");
+    }
+    if (Number((data as { revision?: unknown }).revision) !== world.revision) {
+      throw new Error("The world snapshot revision is inconsistent.");
+    }
+    return world;
+  };
+
+  return {
+    loadState: lobbyId => loadMRSServerState(serviceClient, lobbyId),
+    loadWorld,
+    async saveWorld(lobbyId, world) {
+      const { data, error } = await serviceClient.rpc("siha_save_world_snapshot", {
+        p_lobby_id: lobbyId,
+        p_world_data: world,
+        p_revision: world.revision,
+      });
+      if (error || data !== true) throw new Error("Could not persist the migrated MRS world.");
+    },
+    async restoreWorld(lobbyId, backupWorld, minimumNextRevision) {
+      const current = await loadWorld(lobbyId);
+      const restored: SimulationWorld = {
+        ...backupWorld,
+        revision: Math.max(current.revision + 1, minimumNextRevision),
+        tick: Math.max(current.tick + 1, backupWorld.tick),
+      };
+      const { data, error } = await serviceClient.rpc("siha_save_world_snapshot", {
+        p_lobby_id: lobbyId,
+        p_world_data: restored,
+        p_revision: restored.revision,
+      });
+      if (error || data !== true) throw new Error("Could not restore the world from the MRS backup.");
+    },
+    async commitState({ lobbyId, expectedRevision, nextState, packageId }) {
+      return commitMRSServerState({
+        serviceClient,
+        lobbyId,
+        actorUserId: "00000000-0000-0000-0000-000000000000",
+        operation: { kind: "enable", packageId },
+        expectedRevision,
+        nextState,
+      });
+    },
+  };
 }
