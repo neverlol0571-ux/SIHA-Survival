@@ -517,7 +517,9 @@ async function handleAuthenticatedMessage(
             dropped_bags: Object.values(session.world.droppedBags ?? {}), storage_containers: Object.values(session.world.storageContainers ?? {}), water_sources: Object.values(session.world.waterSources ?? {}),
             player_id: state.user!.id,
             revision: resolved.result.revision,
+            resource_key: cellKey,
             resource: session.world.resources[cellKey] ?? null,
+            structure_key: cellKey,
             structure: session.world.structures[cellKey] ?? null,
           });
           send(socket, "server.ack", { action: "player.input", revision: resolved.result.revision }, session.lobbyId);
@@ -690,7 +692,7 @@ const survivalTimer = setInterval(() => {
       if (aged === session.world || aged.revision === session.world.revision) return;
       await saveWorldSnapshot(session.lobbyId, aged);
       session.world = aged;
-      broadcast(session, "world.event", { event: "survival.tick", dropped_bags: Object.values(aged.droppedBags ?? {}) });
+      broadcast(session, "world.event", { event: "survival.tick", revision: aged.revision, tick: aged.tick, resources: Object.values(aged.resources), structures: Object.values(aged.structures), dropped_bags: Object.values(aged.droppedBags ?? {}), storage_containers: Object.values(aged.storageContainers ?? {}), water_sources: Object.values(aged.waterSources ?? {}) });
       for (const player of Object.values(aged.players)) {
         broadcast(session, "player.state", { player, revision: aged.revision });
       }
