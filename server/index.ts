@@ -127,7 +127,7 @@ function parseRawData(data: RawData): string {
 function isPlayerAction(value: unknown): value is PlayerAction {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const action = value as Record<string, unknown>;
-  if (["harvest","eat_berries","build_shelter","build_campfire","build_chest","build_recycler","loot_bag","respawn","craft_stone_axe","craft_stone_pickaxe","craft_bandage","use_bandage","drink_water","use_campfire","rest_at_shelter"].includes(action.type as string)) return true;
+  if (["harvest","eat_berries","build_shelter","build_campfire","build_chest","build_recycler","loot_bag","respawn","craft_stone_axe","craft_stone_pickaxe","craft_bandage","use_bandage","drink_water","fill_water_bottle","drink_water_bottle","use_campfire","rest_at_shelter"].includes(action.type as string)) return true;
   if ((action.type==="deposit_item"||action.type==="withdraw_item") && typeof action.item==="string" && ["wood","stone","berries","fiber","metal_fragments","scrap",...COMPONENT_ITEMS,"bandages","water_bottle"].includes(action.item) && Number.isSafeInteger(action.amount) && Number(action.amount)>0 && Number(action.amount)<=99999) return true;
   if (action.type === "recycle_item") return typeof action.item === "string" && COMPONENT_ITEMS.includes(action.item as typeof COMPONENT_ITEMS[number]) && Number.isSafeInteger(action.amount) && Number(action.amount) > 0 && Number(action.amount) <= 99999;
   if (action.type !== "move") return false;
@@ -397,6 +397,10 @@ async function handleAuthenticatedMessage(
       return;
 
     case "session.join": {
+      if (!upstreamAvailable) {
+        sendError(socket, "UPSTREAM_UNAVAILABLE", "Облачное хранилище игрового сервера временно недоступно. Подключение будет возможно после восстановления связи.", true);
+        return;
+      }
       const lobbyId = message.payload.lobby_id;
       if (typeof lobbyId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(lobbyId)) {
         sendError(socket, "INVALID_LOBBY_ID", "A valid lobby ID is required.");
@@ -603,7 +607,7 @@ const accessTokens = new WeakMap<WebSocket, string>();
 const httpServer = createServer((request, response) => {
   if (request.url === "/health") {
     response.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
-    response.end(JSON.stringify({ ok: true, service: "siha-game-server", protocol: 1, active_sessions: sessions.size }));
+    response.end(JSON.stringify({ ok: true, service: "siha-game-server", protocol: 1, upstream_available: upstreamAvailable, active_sessions: sessions.size, connected_players: [...sessions.values()].reduce((count, session) => count + session.socketsByPlayer.size, 0) }));
     return;
   }
   const origin = request.headers.origin;
@@ -697,12 +701,16 @@ survivalTimer.unref();
 
 const upstreamHealthTimer = setInterval(async () => {
   if (sessions.size === 0) return;
-  const { error } = await persistenceClient.from("game_lobbies").select("id").limit(1);
-  if (error) {
+  try {
+    const { error } = await persistenceClient.from("game_lobbies").select("id").limit(1);
+    if (error) {
+      if (upstreamAvailable) disconnectAllSessionsForUpstreamFailure();
+      return;
+    }
+    upstreamAvailable = true;
+  } catch {
     if (upstreamAvailable) disconnectAllSessionsForUpstreamFailure();
-    return;
   }
-  upstreamAvailable = true;
 }, UPSTREAM_HEALTH_CHECK_MS);
 upstreamHealthTimer.unref();
 
