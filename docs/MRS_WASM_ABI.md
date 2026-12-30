@@ -1,0 +1,65 @@
+# MRS WASM ABI v1
+
+This document defines the guest/host boundary for the mrs-wasm32-v1 runtime identifier. The ABI is language-neutral: a mod may be compiled from Rust, C/C++, or another language that can emit a compatible WebAssembly module. Language runtimes and standard libraries are not implicitly available.
+
+## Security model
+
+- The module is validated and executed by an embedded Wasmtime host written in Rust.
+- The host does not link WASI. Modules receive no filesystem, process, environment, clock, random, or socket imports.
+- The only permitted imports are the explicitly versioned functions in the mrs_host_v1 namespace below.
+- The module receives no raw database client, server secret, path, file handle, socket, or process handle.
+- Every host call checks the calling mod's owner-granted capability and per-tick budgets.
+- All game mutations are submitted as bounded commands and applied by the authoritative simulation at a tick boundary. A mod cannot mutate the in-memory world directly.
+- Fuel is the deterministic CPU budget. Wall-clock interruption is a secondary operational safeguard. Memory and table limits are enforced by the runtime resource limiter.
+
+## Required exports
+
+The module must export one linear memory named memory and these functions:
+
+| Export | Signature | Meaning |
+|---|---|---|
+| mrs_abi_version | () -> i32 | Must return 1. |
+| mrs_alloc | (i32) -> i32 | Allocate guest memory for host input; returns pointer or a negative error. |
+| mrs_free | (i32, i32) -> () | Release a guest allocation. |
+| mrs_dispatch | (i32, i32, i32) -> i64 | Dispatch one lifecycle operation; arguments are operation, input pointer, input length. |
+
+mrs_dispatch returns a packed 64-bit value: high 32 bits are the output pointer, low 32 bits are the output byte length. Zero length means an empty response. The host checks pointer arithmetic, memory bounds, output length and UTF-8/JSON validity before accepting the response. The guest must keep the returned buffer valid until the host copies it, then the host calls mrs_free.
+
+Operation IDs:
+- 1 — initialize; input is the server-approved mod context.
+- 2 — simulation tick; input is a deterministic tick context and read-only event batch.
+- 3 — shutdown; input contains the shutdown reason.
+- 4 — world migration; input is a bounded migration request. This operation is available only in the dedicated migration worker, never in the live tick worker.
+
+All input/output payloads are UTF-8 JSON with a maximum encoded size of 2 MiB per tick. The host rejects duplicate JSON keys, invalid UTF-8, unknown top-level fields, non-finite numbers and oversized arrays/strings.
+
+## Permitted host imports
+
+The only import module is mrs_host_v1. Imports have fixed signatures:
+
+| Import | Signature | Capability |
+|---|---|---|
+| log | (i32 level, i32 ptr, i32 len) -> i32 | none; bounded diagnostic output |
+| world_read | (i32 ptr, i32 len) -> i64 | world.read |
+| world_command | (i32 ptr, i32 len) -> i32 | Specific mutation capability checked per command |
+| event_publish | (i32 ptr, i32 len) -> i32 | events.publish |
+| storage_get | (i32 keyPtr, i32 keyLen, i32 outPtr, i32 outCap) -> i32 | storage.namespace |
+| storage_set | (i32 keyPtr, i32 keyLen, i32 valuePtr, i32 valueLen) -> i32 | storage.namespace |
+
+Unknown import modules, import names, kinds or function signatures reject the module before instantiation. WASI imports are not permitted. No host import exposes networking, arbitrary file access, environment variables, system time, random numbers or process control.
+
+## Determinism rules
+
+- Tick context contains the authoritative tick number and a deterministic seed derived by the host for that mod/tick.
+- The guest must not read wall-clock time or system randomness.
+- Commands are sorted by deterministic mod load order and command sequence before validation/application.
+- Host calls cannot directly apply mutations; they append bounded commands to the current tick transaction.
+- A mod that traps, exhausts fuel, exceeds memory/output/storage budgets, or emits invalid commands is suspended according to the server's fault policy. No partial command batch from a failed tick is committed.
+
+## Versioning
+
+mrs-wasm32-v1 is an immutable ABI identifier. A future incompatible ABI must use a new runtime identifier and explicit manifest compatibility; it must not silently reinterpret v1 packages.
+
+## Implementation status
+
+This is the normative ABI contract, not a claim that the Rust Wasmtime host is already implemented. The current TypeScript coordinator deliberately requires an injected runtime adapter and fails closed when none is provided. Before activation is enabled, the Rust host must implement import validation, fuel and resource limits, bounded IPC, per-mod stores, lifecycle dispatch, failure isolation and the adversarial test suite.
