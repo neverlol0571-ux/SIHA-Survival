@@ -35,7 +35,7 @@ export const DEFAULT_SERVER_CONFIG: ServerConfig = {
   mods: { enabled: true, allowlistedOnly: true, requireClientPackages: true, allowWorldOverrides: true, allowRuleOverrides: true },
 };
 
-const intIn = (n: unknown, min: number, max: number): n is number => Number.isSafeInteger(n) && (n as number) >= min && (n as number) <= max;
+const intIn = (n: unknown, min: number, max: number): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= min && n <= max;
 const numberIn = (n: unknown, min: number, max: number): n is number => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
 const bool = (v: unknown): v is boolean => typeof v === "boolean";
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -44,8 +44,8 @@ const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v ===
 export function validateServerConfig(value: unknown): value is ServerConfig {
   if (!record(value) || value.schemaVersion !== 1 || typeof value.name !== "string" || value.name.trim().length < 1 || value.name.length > 48 || typeof value.description !== "string" || value.description.length > 500) return false;
   if (!["public", "unlisted", "private"].includes(String(value.visibility)) || !intIn(value.maxPlayers, 1, 500)) return false;
-  const map = value.map, economy = value.economy, survival = value.survival, combat = value.combat, building = value.building, teams = value.teams, progression = value.progression, schedule = value.schedule, access = value.access, mods = value.mods;
-  if (![map,economy,survival,combat,building,teams,progression,schedule,access,mods].every(record)) return false;
+  if (![value.map,value.economy,value.survival,value.combat,value.building,value.teams,value.progression,value.schedule,value.access,value.mods].every(record)) return false;
+  const map = value.map as Record<string, unknown>, economy = value.economy as Record<string, unknown>, survival = value.survival as Record<string, unknown>, combat = value.combat as Record<string, unknown>, building = value.building as Record<string, unknown>, teams = value.teams as Record<string, unknown>, progression = value.progression as Record<string, unknown>, schedule = value.schedule as Record<string, unknown>, access = value.access as Record<string, unknown>, mods = value.mods as Record<string, unknown>;
   if (!intIn(map.sectorsX,3,12) || !intIn(map.sectorsZ,3,12) || !intIn(map.seed,0,2_147_483_647) || !numberIn(map.biomeDensity,0,300) || !numberIn(map.resourceDensity,0,300) || !bool(map.monuments) || !bool(map.proceduralGeneration)) return false;
   for (const k of ["resourceMultiplier","componentMultiplier","scrapMultiplier","recyclerMultiplier","craftingCostMultiplier","buildingCostMultiplier","gatherRespawnMultiplier"]) if (!intIn(economy[k],1,100)) return false;
   for (const k of ["hungerEnabled","thirstEnabled","temperatureEnabled"]) if (!bool(survival[k])) return false;
