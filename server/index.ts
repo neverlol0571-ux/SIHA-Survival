@@ -7,7 +7,7 @@ import { handleMRSAdminRequest } from "./mods/mrs-admin-api.js";
 import { loadMRSServerState } from "./mods/mrs-persistence.js";
 import { checkMRSClientCompatibility, createMRSClientRequirements } from "./mods/mrs-client-compatibility.js";
 import type { MRSInstalledMod } from "../src/mods/mrs-runtime-contract";
-import { configFromLegacyLobby, createConfiguredSimulationWorld } from "../src/game/server-config";
+import { configFromLegacyLobby, createConfiguredSimulationWorld, validateServerConfig, type ServerConfig } from "../src/game/server-config";
 import {
   createEnvelope,
   isProtocolEnvelope,
@@ -56,6 +56,7 @@ type AuthenticatedUser = { id: string; email?: string };
 type Session = {
   lobbyId: string;
   world: SimulationWorld;
+  config: ServerConfig;
   peers: Set<WebSocket>;
   socketsByPlayer: Map<string, Set<WebSocket>>;
   mutationQueue: Promise<void>;
@@ -220,16 +221,17 @@ async function loadOrCreateSession(lobbyId: string): Promise<Session> {
         throw new Error("The saved world revision does not match its snapshot.");
       }
     } else {
-      const { data: lobby, error: lobbyError } = await persistenceClient.from("game_lobbies").select("resource_multiplier").eq("id", lobbyId).maybeSingle();
+      const { data: lobby, error: lobbyError } = await persistenceClient.from("game_lobbies").select("resource_multiplier,server_config").eq("id", lobbyId).maybeSingle();
       if (lobbyError || !lobby) throw new Error("Could not load lobby settings.");
-      const serverConfig = configFromLegacyLobby(lobby.resource_multiplier);
-      world = createConfiguredSimulationWorld("lobby-" + lobbyId, randomBytes(4).readUInt32BE(0), serverConfig);
+      const serverConfig = validateServerConfig(lobby.server_config) ? lobby.server_config : configFromLegacyLobby(lobby.resource_multiplier);
+      world = createConfiguredSimulationWorld("lobby-" + lobbyId, serverConfig.map.seed || randomBytes(4).readUInt32BE(0), serverConfig);
       await saveWorldSnapshot(lobbyId, world);
     }
     const mrsState = await loadMRSServerState(persistenceClient, lobbyId);
     const session: Session = {
       lobbyId,
       world,
+      config: serverConfig,
       mrsActiveMods: mrsState.activeInstalled,
       peers: new Set(),
       socketsByPlayer: new Map(),
@@ -263,6 +265,7 @@ function snapshotFor(session: Session, currentPlayerId: string): Record<string, 
   return {
     world_id: world.worldId,
     lobby_id: session.lobbyId,
+    server_config: session.config,
     current_player_id: currentPlayerId,
     seed: world.seed,
     tick: world.tick,
@@ -419,6 +422,11 @@ async function handleAuthenticatedMessage(
             mismatched: compatibility.mismatched,
             unexpected: compatibility.unexpected,
           }, lobbyId);
+          return;
+        }
+        const existingSockets = session.socketsByPlayer.get(state.user.id);
+        if (!existingSockets?.size && session.socketsByPlayer.size >= session.config.maxPlayers) {
+          sendError(socket, "SERVER_FULL", "На сервере достигнут лимит игроков.", false);
           return;
         }
         detachFromSession(socket, state);
