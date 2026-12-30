@@ -52,6 +52,11 @@ export class FirstPersonRenderer {
     window.addEventListener("resize",this.resize);
   }
 
+  private clearGroup(group:THREE.Group,disposeMaterials:boolean){
+    group.traverse(object=>{const mesh=object as THREE.Mesh;if(!mesh.isMesh)return;mesh.geometry.dispose();if(disposeMaterials){const material=mesh.material;if(Array.isArray(material))material.forEach(item=>item.dispose());else material.dispose();}});
+    group.clear();
+  }
+
   private material(name:string):THREE.MeshStandardMaterial{
     let value=this.materials.get(name);
     if(!value){value=new THREE.MeshStandardMaterial({color:colors[name]??0x4c7544,roughness:.96});this.materials.set(name,value);}
@@ -87,9 +92,9 @@ export class FirstPersonRenderer {
     const terrainChanged=key!==this.center||this.lastSeed!==this.world.seed;
     if(!terrainChanged&&!this.actorsDirty)return;
     if(terrainChanged){
-      this.center=key;this.lastSeed=this.world.seed;this.terrain.clear();
+      this.center=key;this.lastSeed=this.world.seed;this.clearGroup(this.terrain,false);
     }
-    this.actors.clear();
+    this.clearGroup(this.actors,true);
     if(terrainChanged)for(let z=cz-18;z<=cz+18;z++)for(let x=cx-18;x<=cx+18;x++){
       const biome=this.world.insideBounds(x,z)?this.world.biomeAt(this.world.seed,x,z):"ocean";
       const floor=new THREE.Mesh(new THREE.PlaneGeometry(1,1),this.material(biome));
