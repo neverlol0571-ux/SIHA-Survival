@@ -17,32 +17,29 @@ struct ValidationReport {
     message: String,
 }
 
-fn signature(function: &FuncType) -> (Vec<String>, Vec<String>) {
-    (
-        function.params().iter().map(|value| format!("{value:?}")).collect(),
-        function.results().iter().map(|value| format!("{value:?}")).collect(),
-    )
+fn matches_signature(function: &FuncType, expected_params: &[&str], expected_results: &[&str]) -> bool {
+    let params: Vec<String> = function.params().iter().map(|value| format!("{value:?}")).collect();
+    let results: Vec<String> = function.results().iter().map(|value| format!("{value:?}")).collect();
+    params.iter().map(String::as_str).eq(expected_params.iter().copied()) &&
+        results.iter().map(String::as_str).eq(expected_results.iter().copied())
 }
 
 fn allowed_import(name: &str, function: &FuncType) -> bool {
-    let (params, results) = signature(function);
-    let i32s = |count: usize| vec!["I32".to_string(); count];
     match name {
-        "log" => params == i32s(3) && results == ["I32"],
-        "world_read" => params == i32s(2) && results == ["I64"],
-        "world_command" | "event_publish" => params == i32s(2) && results == ["I32"],
-        "storage_get" | "storage_set" => params == i32s(4) && results == ["I32"],
+        "log" => matches_signature(function, &["I32", "I32", "I32"], &["I32"]),
+        "world_read" => matches_signature(function, &["I32", "I32"], &["I64"]),
+        "world_command" | "event_publish" => matches_signature(function, &["I32", "I32"], &["I32"]),
+        "storage_get" | "storage_set" => matches_signature(function, &["I32", "I32", "I32", "I32"], &["I32"]),
         _ => false,
     }
 }
 
 fn expected_export(name: &str, function: &FuncType) -> bool {
-    let (params, results) = signature(function);
     match name {
-        "mrs_abi_version" => params.is_empty() && results == ["I32"],
-        "mrs_alloc" => params == ["I32"] && results == ["I32"],
-        "mrs_free" => params == ["I32", "I32"] && results.is_empty(),
-        "mrs_dispatch" => params == ["I32", "I32", "I32"] && results == ["I64"],
+        "mrs_abi_version" => matches_signature(function, &[], &["I32"]),
+        "mrs_alloc" => matches_signature(function, &["I32"], &["I32"]),
+        "mrs_free" => matches_signature(function, &["I32", "I32"], &[]),
+        "mrs_dispatch" => matches_signature(function, &["I32", "I32", "I32"], &["I64"]),
         _ => false,
     }
 }
