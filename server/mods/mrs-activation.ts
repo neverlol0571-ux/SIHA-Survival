@@ -27,7 +27,7 @@ export interface MRSRuntimeHost {
     };
   }): Promise<MRSPreparedRuntime>;
   activateAtSimulationBoundary(lobbyId: string, prepared: MRSPreparedRuntime): Promise<MRSActiveRuntime>;
-  restorePrevious(lobbyId: string, previous: MRSActiveRuntime | null): Promise<void>;
+  restorePrevious(lobbyId: string, previous: MRSActiveRuntime | null, previousMods: MRSInstalledMod[], storageRoot: string): Promise<void>;
   discardPrepared(prepared: MRSPreparedRuntime): Promise<void>;
 }
 
@@ -168,8 +168,8 @@ export async function activatePendingMRSSet(input: {
         wallClockMsPerTick: 20,
       },
     });
-    const activeRuntime = await input.runtime.activateAtSimulationBoundary(input.lobbyId, prepared);
     runtimeChanged = true;
+    const activeRuntime = await input.runtime.activateAtSimulationBoundary(input.lobbyId, prepared);
     if (activeRuntime.fingerprint !== expectedFingerprint) {
       throw new Error("Runtime activated a mod set whose fingerprint does not match the validated set.");
     }
@@ -178,6 +178,7 @@ export async function activatePendingMRSSet(input: {
       ...state,
       revision: state.revision + 1,
       activeSetFingerprint: ("sha256:" + expectedFingerprint) as MRSServerModState["activeSetFingerprint"],
+      activeInstalled: resolution.result.ordered,
       worldSchemaVersion: migrations.length ? state.worldSchemaVersion + 1 : state.worldSchemaVersion,
       pendingRestart: false,
       lastChangedAt: (input.now ?? new Date()).toISOString(),
@@ -194,7 +195,7 @@ export async function activatePendingMRSSet(input: {
     return { state: nextState, activeRuntime, backup, migrated: worldChanged };
   } catch (originalError) {
     try {
-      if (runtimeChanged) await input.runtime.restorePrevious(input.lobbyId, previousRuntime);
+      if (runtimeChanged) await input.runtime.restorePrevious(input.lobbyId, previousRuntime, state.activeInstalled, input.storageRoot);
       if (worldChanged) await input.store.restoreWorld(input.lobbyId, oldWorld, oldWorld.revision + 1);
       if (prepared) await input.runtime.discardPrepared(prepared);
     } catch (rollbackError) {
