@@ -87,3 +87,13 @@ Migration `202612300004_persist_lobby_world_snapshots.sql` creates `game_world_s
 - The authoritative simulation loads this setting from the trusted database record. Client messages cannot set or override it.
 - Gathering yield is multiplied server-side. The same setting is the canonical multiplier to apply to future component, scrap, recycler, and construction-material reward systems.
 - Current implementation affects the existing wood/stone/berry harvest loop. Component, scrap, recycler, and full construction systems are not implemented yet and must use the same server-side multiplier when added.
+
+
+## Owner password gate for creating game servers (next implementation block)
+
+- Server creation must go through a trusted HTTPS server endpoint, never a direct browser-side database insert.
+- The owner credential is exactly 24 characters and must contain letters, digits, and special characters.
+- The plaintext credential must be delivered to the owner once, never committed to Git, embedded in the web client, written to logs, or returned by later reads.
+- The server verifies the credential using a server-side password hash and constant-time comparison. The stored verifier belongs only in server secrets or a protected server-side table.
+- The creation endpoint must also verify the caller's Supabase access token and create the lobby under that authenticated identity.
+- This gate is not yet wired into the current lobby creation form. Do not treat the current form as password-protected and do not issue the one-time owner credential until the trusted endpoint and secret storage are implemented.
