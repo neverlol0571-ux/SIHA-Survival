@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { MRSInstalledMod } from "../../src/mods/mrs-runtime-contract";
 
 export type MRSClientPackageRequirement = {
@@ -30,8 +31,8 @@ export function createMRSClientRequirements(activeMods: MRSInstalledMod[]): {
       archiveHash: mod.archiveHash,
     }))
     .sort((a, b) => a.id.localeCompare(b.id));
-  const fingerprint = "sha256:" + required.map(item =>
-    [item.id, item.version, item.archiveHash].join("@")).join("|");
+  const canonical = JSON.stringify(required.map(item => [item.id, item.version, item.archiveHash]));
+  const fingerprint = "sha256:" + createHash("sha256").update(canonical, "utf8").digest("hex");
   return { required, fingerprint };
 }
 
