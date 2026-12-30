@@ -135,3 +135,8 @@ Players have server-owned health, hunger and thirst values. The simulation advan
 ## Survival lifecycle, death, recovery and crafting
 
 The server owns health, hunger, thirst, death and respawn state. When health reaches zero, carried wood, stone and berries are moved into a world drop bag at the player's last position; the player becomes inactive and cannot move or interact. Respawn becomes available after the server-side delay and returns the player to the world spawn with restored health and reduced food/water. Drop bags can be recovered by interacting on their tile; transfer and bag removal are one authoritative world mutation. Crafting now includes shelters and campfires with server-validated costs and occupied-cell checks. Snapshots persist drop bags and structures; clients receive them during join and subsequent world events.
+
+
+### Snapshot migration compatibility
+
+Older persisted snapshots predate the death/respawn fields and dropped-bag collection. On load, the server fills safe defaults (alive, zero deaths, no pending respawn, zero fractional survival timers, empty drop bags) before simulation resumes. This prevents existing worlds from being interpreted as dead or losing their previous inventory.
