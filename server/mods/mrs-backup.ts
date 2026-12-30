@@ -98,6 +98,7 @@ export async function createMRSBackup(input: {
     await rename(temporaryDirectory, finalDirectory);
   } catch (error) {
     await handle?.close().catch(() => undefined);
+    await chmod(temporaryDirectory, 0o700).catch(() => undefined);
     await rm(temporaryDirectory, { recursive: true, force: true });
     throw error;
   }
