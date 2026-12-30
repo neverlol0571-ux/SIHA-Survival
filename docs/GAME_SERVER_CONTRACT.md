@@ -70,3 +70,20 @@ This module is a simulation core, not yet a deployed network server. The WebSock
 ### Durable world storage
 
 Migration `202612300004_persist_lobby_world_snapshots.sql` creates `game_world_snapshots` and the restricted `siha_load_world_snapshot` / `siha_save_world_snapshot` RPCs. The server requires `SUPABASE_SERVICE_ROLE_KEY` in its private environment in addition to the publishable key. Store it in the hosting provider's secret manager; do not commit a real key. The server fails to start if the key is missing so it cannot silently run with volatile-only worlds.
+
+
+## Connection failure and recovery policy
+
+- A player transport disconnect is isolated to that player's WebSocket. Other players in the same lobby remain connected.
+- The client must not silently reconnect. It asks: "Вас отключило от сервера. Хотите переподключиться к нему снова?" and reconnects only after explicit Yes.
+- On reconnect, the client authenticates again with a fresh Supabase access token and rejoins its previously selected lobby. The server returns the authoritative persisted snapshot.
+- If authoritative world persistence fails during a committed action, the server treats the cloud dependency as unavailable and closes active game sessions with close code 1012 and error code `UPSTREAM_UNAVAILABLE`. The client displays the server-side failure reason and does not offer a misleading player-only reconnect prompt.
+- A disconnect caused by one player's network must never close the lobby for other players.
+
+## Per-lobby resource multiplier
+
+- Each lobby stores `resource_multiplier`, an integer from 1 through 100.
+- The lobby owner selects it at creation; the database enforces the range.
+- The authoritative simulation loads this setting from the trusted database record. Client messages cannot set or override it.
+- Gathering yield is multiplied server-side. The same setting is the canonical multiplier to apply to future component, scrap, recycler, and construction-material reward systems.
+- Current implementation affects the existing wood/stone/berry harvest loop. Component, scrap, recycler, and full construction systems are not implemented yet and must use the same server-side multiplier when added.
