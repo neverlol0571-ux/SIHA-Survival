@@ -147,6 +147,7 @@ export async function handleMRSAdminRequest(
     return true;
   }
 
+  let uploadSlotHeld = false;
   try {
     const actor = await authenticateOwner(request, config, lobbyId);
     if (!actor) {
@@ -176,9 +177,8 @@ export async function handleMRSAdminRequest(
         if (declaredLength > MRS_ARCHIVE_LIMITS.maxArchiveBytes) throw Object.assign(new Error("MRS archive exceeds the upload limit."), { statusCode: 413 });
         if (activeMRSUploads >= MAX_CONCURRENT_MRS_UPLOADS) throw Object.assign(new Error("MRS upload capacity is busy; retry shortly."), { statusCode: 429 });
         activeMRSUploads += 1;
-        let archive: Buffer;
-        try { archive = await readBody(request, MRS_ARCHIVE_LIMITS.maxArchiveBytes); }
-        finally { activeMRSUploads -= 1; }
+        uploadSlotHeld = true;
+        const archive = await readBody(request, MRS_ARCHIVE_LIMITS.maxArchiveBytes);
         const capabilityHeader = request.headers["x-mrs-capabilities"];
         let capabilities: MRSCapability[] = [];
         if (typeof capabilityHeader === "string") {
@@ -228,6 +228,8 @@ export async function handleMRSAdminRequest(
             nextState,
           }),
         });
+        activeMRSUploads -= 1;
+        uploadSlotHeld = false;
         json(response, 201, { ok: true, package_id: operation.packageId, archive_hash: result.result.archiveHash, revision: result.state.revision, enabled: false });
         return;
       }
@@ -270,6 +272,7 @@ export async function handleMRSAdminRequest(
       json(response, 404, { error: "route_not_found" });
     });
   } catch (error) {
+    if (uploadSlotHeld) activeMRSUploads -= 1;
     const status = typeof error === "object" && error !== null && "statusCode" in error
       ? Number((error as { statusCode: number }).statusCode) : 400;
     json(response, Number.isInteger(status) && status >= 400 && status < 600 ? status : 400, {
