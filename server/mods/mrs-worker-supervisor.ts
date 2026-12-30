@@ -19,6 +19,7 @@ export type MRSWorkerSupervisorOptions = {
   executablePath: string;
   privateWorkingDirectory: string;
   requestTimeoutMs?: number;
+  operationTimeoutsMs?: Partial<Record<MRSWorkerOperation, number>>;
   shutdownGraceMs?: number;
   maxStderrBytes?: number;
 };
@@ -48,6 +49,7 @@ export class MRSWorkerProcess {
   private stderrBytes = 0;
   private stderrTail = "";
   private readonly timeoutMs: number;
+  private readonly operationTimeoutsMs: Partial<Record<MRSWorkerOperation, number>>;
   private readonly shutdownGraceMs: number;
   private readonly maxStderrBytes: number;
 
@@ -64,9 +66,11 @@ export class MRSWorkerProcess {
       throw new Error("MRS worker executable and private working directory must be absolute paths.");
     }
     this.timeoutMs = options.requestTimeoutMs ?? 250;
+    this.operationTimeoutsMs = options.operationTimeoutsMs ?? { validate: 10_000, prepare: 30_000, dispatch: 20, shutdown: 1_000 };
     this.shutdownGraceMs = options.shutdownGraceMs ?? 1_000;
     this.maxStderrBytes = options.maxStderrBytes ?? 16 * 1024;
     if (!Number.isInteger(this.timeoutMs) || this.timeoutMs < 10 || this.timeoutMs > 30_000 ||
+        Object.values(this.operationTimeoutsMs).some(value => value !== undefined && (!Number.isInteger(value) || value < 10 || value > 60_000)) ||
         !Number.isInteger(this.shutdownGraceMs) || this.shutdownGraceMs < 50 || this.shutdownGraceMs > 10_000 ||
         !Number.isInteger(this.maxStderrBytes) || this.maxStderrBytes < 0 || this.maxStderrBytes > 256 * 1024) {
       throw new Error("Invalid MRS worker process limits.");
@@ -151,7 +155,7 @@ export class MRSWorkerProcess {
         const failure = new MRSWorkerFailure("MRS worker request exceeded its deadline.", "WORKER_TIMEOUT");
         this.poison(failure);
         reject(failure);
-      }, this.timeoutMs);
+      }, this.operationTimeoutsMs[operation] ?? this.timeoutMs);
       const onResponse = (response: MRSWorkerResponse): void => {
         if (response.requestId !== request.requestId) {
           const failure = new MRSWorkerFailure("MRS worker response correlation mismatch.", "WORKER_PROTOCOL_ERROR");
