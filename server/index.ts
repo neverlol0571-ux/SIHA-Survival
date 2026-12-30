@@ -20,6 +20,7 @@ import {
   normalizeResourceMultiplier,
   advanceSurvival,
   normalizePlayerInventory,
+  emptyInventory,
   type PlayerAction,
   type SimulationWorld,
 } from "../src/game/simulation";
@@ -122,7 +123,7 @@ function parseRawData(data: RawData): string {
 function isPlayerAction(value: unknown): value is PlayerAction {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const action = value as Record<string, unknown>;
-  if (["harvest","eat_berries","build_shelter","build_campfire","loot_bag","respawn","craft_stone_axe","craft_stone_pickaxe","craft_bandage","use_bandage"].includes(action.type as string)) return true;
+  if (["harvest","eat_berries","build_shelter","build_campfire","build_chest","loot_bag","respawn","craft_stone_axe","craft_stone_pickaxe","craft_bandage","use_bandage","drink_water"].includes(action.type as string)) return true;
   if (action.type !== "move") return false;
   return Number.isInteger(action.dx) && Number.isInteger(action.dz)
     && [-1, 0, 1].includes(action.dx as number)
@@ -156,7 +157,7 @@ function serializeWorldSnapshot(world: SimulationWorld): SimulationWorld {
     const original = generated.resources[cell];
     if (!original || original.remaining !== node.remaining) changedResources[cell] = node;
   }
-  return { ...world, resources: changedResources, droppedBags: world.droppedBags ?? {} };
+  return { ...world, resources: changedResources, droppedBags: world.droppedBags ?? {}, storageContainers: world.storageContainers ?? {}, waterSources: world.waterSources ?? {} };
 }
 
 function hydrateWorldSnapshot(snapshot: SimulationWorld): SimulationWorld {
@@ -179,6 +180,8 @@ function hydrateWorldSnapshot(snapshot: SimulationWorld): SimulationWorld {
       lastSurvivalTick: player.lastSurvivalTick ?? snapshot.tick,
     }])),
     droppedBags: snapshot.droppedBags ?? {},
+    storageContainers: snapshot.storageContainers ?? {},
+    waterSources: snapshot.waterSources ?? generated.waterSources,
     resources: { ...generated.resources, ...snapshot.resources },
   };
 }
@@ -264,7 +267,7 @@ function snapshotFor(session: Session, currentPlayerId: string): Record<string, 
     bounds: { min_x: 0, max_x: world.width - 1, min_z: 0, max_z: world.depth - 1 },
     players: Object.values(world.players),
     resources: Object.values(world.resources),
-    dropped_bags: Object.values(world.droppedBags ?? {}),
+    dropped_bags: Object.values(world.droppedBags ?? {}),\n    storage_containers: Object.values(world.storageContainers ?? {}),\n    water_sources: Object.values(world.waterSources ?? {}),
     structures: Object.values(world.structures),
     mrs_objects: Object.values(extended.mrsObjects ?? {}),
     mrs_rule_overrides: extended.mrsRuleOverrides ?? {},
@@ -473,7 +476,7 @@ async function handleAuthenticatedMessage(
           if (agedWorld.revision !== session.world.revision) {
             await saveWorldSnapshot(session.lobbyId, agedWorld);
             session.world = agedWorld;
-            broadcast(session, "world.event", { event: "survival.tick", dropped_bags: Object.values(agedWorld.droppedBags ?? {}) });
+            broadcast(session, "world.event", { event: "survival.tick", dropped_bags: Object.values(agedWorld.droppedBags ?? {}), storage_containers: Object.values(agedWorld.storageContainers ?? {}), water_sources: Object.values(agedWorld.waterSources ?? {}) });
             for (const player of Object.values(agedWorld.players)) broadcast(session, "player.state", { player, revision: agedWorld.revision });
           }
           const resolved = applyPlayerAction(session.world, state.user!.id, message.payload.action as PlayerAction, serverTick);
@@ -490,7 +493,7 @@ async function handleAuthenticatedMessage(
           const cellKey = resolved.result.player.position.x + "," + resolved.result.player.position.z;
           broadcast(session, "world.event", {
             event: resolved.result.event,
-            dropped_bags: Object.values(session.world.droppedBags ?? {}),
+            dropped_bags: Object.values(session.world.droppedBags ?? {}), storage_containers: Object.values(session.world.storageContainers ?? {}), water_sources: Object.values(session.world.waterSources ?? {}),
             player_id: state.user!.id,
             revision: resolved.result.revision,
             resource: session.world.resources[cellKey] ?? null,
