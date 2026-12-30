@@ -17,6 +17,7 @@ struct ValidationReport {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct WorkerRequest {
     protocol: String,
     #[serde(rename="requestId")] request_id: String,
