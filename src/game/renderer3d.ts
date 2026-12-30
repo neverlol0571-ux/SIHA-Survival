@@ -167,6 +167,16 @@ export class FirstPersonRenderer {
     const stop=()=>{this.dragging=false;};this.canvas.addEventListener("pointerup",stop);this.canvas.addEventListener("pointercancel",stop);this.canvas.addEventListener("pointerleave",stop);
   }
 
+  interactionTarget():{x:number;z:number}{
+    const p=this.world.position();
+    for(let distance=1;distance<=3;distance+=.5){
+      const x=Math.floor(p.x+.5-Math.sin(this.yaw)*distance);
+      const z=Math.floor(p.z+.5-Math.cos(this.yaw)*distance);
+      if(this.world.resourceAt(x,z)||this.world.waterAt(x,z))return {x,z};
+    }
+    return {x:p.x,z:p.z};
+  }
+
   direction(dx:number,dz:number):[number,number]{
     const forwardX=-Math.sin(this.yaw),forwardZ=-Math.cos(this.yaw),rightX=Math.cos(this.yaw),rightZ=-Math.sin(this.yaw);
     const x=rightX*dx+forwardX*(-dz),z=rightZ*dx+forwardZ*(-dz);

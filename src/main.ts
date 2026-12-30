@@ -67,7 +67,7 @@ const renderer3d=new FirstPersonRenderer($("#world3d") as HTMLCanvasElement,{
 });
 let viewMode:"3d"|"map"="3d";
 $("#viewToggle").onclick=()=>{viewMode=viewMode==="3d"?"map":"3d";$("#world3d").classList.toggle("hidden",viewMode!=="3d");$("#map").classList.toggle("hidden",viewMode!=="map");$("#viewToggle").textContent=viewMode==="3d"?"КАРТА":"3D МИР";if(viewMode==="map")draw();};
-$("#interact3d").onclick=()=>{if(viewMode==="3d"){if(serverSessionId){if(gameConnection.connectionState==="connected")gameConnection.send("player.input",{action:{type:"harvest"}},serverSessionId);}else if(collectAt(pos.x,pos.y))update();}};
+$("#interact3d").onclick=()=>{if(viewMode==="3d"){const target=renderer3d.interactionTarget();if(serverSessionId){if(gameConnection.connectionState==="connected")gameConnection.send("player.input",{action:{type:"harvest",x:target.x,z:target.z}},serverSessionId);}else if(collectAt(target.x,target.z))update();}};
 function drawFullWorldMap(){
   const rect=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);
   if(!rect.width||!rect.height)return;

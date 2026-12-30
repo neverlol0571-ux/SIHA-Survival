@@ -46,7 +46,8 @@ export type SimulationWorld = {
 };
 export type PlayerAction =
   | { type: "move"; dx: -1 | 0 | 1; dz: -1 | 0 | 1 }
-  | { type: "harvest" | "eat_berries" | "build_shelter" | "build_campfire" | "build_chest" | "build_recycler" | "loot_bag" | "respawn" | "craft_stone_axe" | "craft_stone_pickaxe" | "craft_bandage" | "use_bandage" | "drink_water" | "fill_water_bottle" | "drink_water_bottle" }
+  | { type: "harvest"; x?: number; z?: number }
+  | { type: "eat_berries" | "build_shelter" | "build_campfire" | "build_chest" | "build_recycler" | "loot_bag" | "respawn" | "craft_stone_axe" | "craft_stone_pickaxe" | "craft_bandage" | "use_bandage" | "drink_water" | "fill_water_bottle" | "drink_water_bottle" }
   | { type: "deposit_item" | "withdraw_item"; item: InventoryItem; amount: number }
   | { type: "recycle_item"; item: ComponentItem; amount: number };
 export type ActionResult =
@@ -206,7 +207,9 @@ export function applyPlayerAction(world:SimulationWorld,playerId:string,action:P
     if(x<0||z<0||x>=world.width||z>=world.depth)return{world,result:{accepted:false,code:"OUT_OF_BOUNDS",revision:world.revision}};
     nextPlayer.position={...player.position,x,z};event="player.moved";
   }else if(action.type==="harvest"){
-    const cell=key(player.position.x,player.position.z),node=world.resources[cell];
+    const targetX=action.x===undefined?player.position.x:action.x,targetZ=action.z===undefined?player.position.z:action.z;
+    if(!Number.isInteger(targetX)||!Number.isInteger(targetZ)||Math.abs(targetX-player.position.x)+Math.abs(targetZ-player.position.z)>3||targetX<0||targetZ<0||targetX>=world.width||targetZ>=world.depth)return{world,result:{accepted:false,code:"OUT_OF_BOUNDS",revision:world.revision}};
+    const cell=key(targetX,targetZ),node=world.resources[cell];
     if(!node||node.remaining<=0)return{world,result:{accepted:false,code:"NO_RESOURCE",revision:world.revision}};
     const remaining=node.remaining-1;const respawnAtTick=remaining===0?serverTick+Math.max(1,Math.floor(36_000/Math.max(1,Math.min(100,world.gatherRespawnMultiplier??1)))):node.respawnAtTick;resources={...resources,[cell]:{...node,remaining,...(respawnAtTick===undefined?{}:{respawnAtTick})}};
     const toolBonus=node.kind==="wood"&&nextPlayer.equipment.stoneAxeDurability>0?2:(["stone","metal_fragments","scrap"].includes(node.kind)&&nextPlayer.equipment.stonePickaxeDurability>0?2:0);
