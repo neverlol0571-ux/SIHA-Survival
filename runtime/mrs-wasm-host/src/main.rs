@@ -31,7 +31,7 @@ fn matches_signature(function: &FuncType, expected_params: &[&str], expected_res
 fn allowed_import(name: &str, function: &FuncType) -> bool {
     match name {
         "log" => matches_signature(function, &["I32", "I32", "I32"], &["I32"]),
-        "world_read" => matches_signature(function, &["I32", "I32"], &["I64"]),
+        "world_read" => matches_signature(function, &["I32", "I32", "I32", "I32"], &["I32"]),
         "world_command" | "event_publish" => matches_signature(function, &["I32", "I32"], &["I32"]),
         "storage_get" | "storage_set" => matches_signature(function, &["I32", "I32", "I32", "I32"], &["I32"]),
         _ => false,
