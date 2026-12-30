@@ -4,9 +4,13 @@
 
 MRS (MineReal_Studio) is SIHA Survival's native mod package format. A mod may be content-only, mechanics-only, or a full conversion that replaces world generation, maps, points of interest (POIs/monuments), economy, survival rules, combat, building, progression, events and presentation. A full conversion is still hosted by the SIHA server process and must use the supported API; it is not an arbitrary executable or a second uncontrolled server.
 
-## Package layout
+## Package layout and container profile
 
-A distributable `.mrs` archive (extension is case-insensitive) contains:
+A distributable `.MRS` package (extension is case-insensitive) is a ZIP container using UTF-8 entry names and only STORE or DEFLATE compression. Encryption, ZIP symlinks/hardlinks, absolute paths, parent traversal, duplicate normalized paths and ZIP64 are forbidden. The 128 MiB compressed archive limit makes ZIP64 unnecessary. `manifest.json` must be a regular file at the archive root; extraction must occur into a fresh quarantine directory only after the central directory has passed structural and resource-limit checks.
+
+The `contentHash` is SHA-256 over all regular package payload files except `manifest.json`, sorted by normalized UTF-8 path. The digest stream is unambiguous: for each file append a 4-byte big-endian path-byte length, the UTF-8 path bytes, an 8-byte big-endian content length, then the exact uncompressed file bytes. The Ed25519 signature signs the UTF-8 bytes `MRS2\n` followed by RFC 8785 canonical JSON for the manifest with `signature.value` replaced by the empty string. This binds the manifest metadata and payload digest without a circular hash. The trusted host must independently recompute both digest and signature; a manifest-provided hash is never trusted.
+
+A distributable package contains:
 
 ```text
 manifest.json
@@ -23,6 +27,8 @@ migrations/           # versioned, bounded world-data migrations
 The archive is data plus WebAssembly modules. Do not execute shell scripts, native libraries, arbitrary binaries, or JavaScript with ambient Node/browser privileges.
 
 ## Manifest v2
+
+The JSON Schema is the normative structural contract at `schemas/mrs-manifest-v2.schema.json`; `validateMRSDescriptor` adds equivalent runtime checks before the archive is trusted. The schema does not replace cryptographic verification or archive parsing.
 
 The canonical TypeScript descriptor is `src/mods/mrs-runtime-contract.ts`; the machine-readable JSON Schema is `schemas/mrs-manifest-v2.schema.json`. Both define the same v2 manifest contract. The validator also rejects unsafe entrypoint/client paths, malformed semantic versions, duplicate dependency/order declarations and malformed signature encodings. It includes:
 - stable reverse-DNS-like package ID and semantic version;
@@ -76,4 +82,4 @@ A save is bound to the exact enabled mod set and world schema. If a required mod
 
 ## Current implementation boundary
 
-The descriptor validator, dependency/load-order resolver and override-resolution contracts are foundational code. They are not yet a production archive parser, signature verifier, WASM sandbox, custom map renderer, mod browser or in-game mod installer. Those components remain separate implementation stages and must be integrated before claiming mods can run.
+The descriptor validator, formal JSON Schema, dependency/load-order resolver, override-resolution contracts and owner-authorized install planning are foundational code. They are not yet a production ZIP archive parser, canonical-hash/signature verifier, WASM sandbox, custom map renderer, mod browser or in-game mod installer. Those components remain separate implementation stages and must be integrated before claiming mods can run.
