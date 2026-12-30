@@ -61,7 +61,8 @@ const renderer3d=new FirstPersonRenderer($("#world3d") as HTMLCanvasElement,{
   resources:()=>Array.from(serverResources.values()),
   structures:()=>serverSessionId?Array.from(serverStructures.values()):Object.entries(save.localStructures).map(([cell,kind])=>{const [x,z]=cell.split(",").map(Number);return{kind,x,z};}),
   players:()=>Array.from(serverPlayers.values()).map(p=>({playerId:p.playerId,position:{x:p.position.x,z:p.position.z}})),
-  insideBounds:(x,z)=>!serverBounds||(x>=serverBounds.min_x&&x<=serverBounds.max_x&&z>=serverBounds.min_z&&z<=serverBounds.max_z)
+  insideBounds:(x,z)=>!serverBounds||(x>=serverBounds.min_x&&x<=serverBounds.max_x&&z>=serverBounds.min_z&&z<=serverBounds.max_z),
+  waterAt:(x,z)=>serverSessionId?(serverWater.get(x+","+z)?.remaining??0)>0:hasLocalWater(x,z)&&(save.localWater[x+","+z]??100)>0
 });
 let viewMode:"3d"|"map"="3d";
 $("#viewToggle").onclick=()=>{viewMode=viewMode==="3d"?"map":"3d";$("#world3d").classList.toggle("hidden",viewMode!=="3d");$("#map").classList.toggle("hidden",viewMode!=="map");$("#viewToggle").textContent=viewMode==="3d"?"КАРТА":"3D МИР";if(viewMode==="map")draw();};

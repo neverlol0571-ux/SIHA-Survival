@@ -13,6 +13,7 @@ export type RendererWorld = {
   structures:()=>RenderStructure[];
   players:()=>RenderPlayer[];
   insideBounds:(x:number,z:number)=>boolean;
+  waterAt:(x:number,z:number)=>boolean;
 };
 
 const colors:Record<string,number>={ocean:0x17445b,beach:0xbba477,forest:0x315b3c,plains:0x4c7544,rocklands:0x68676e,swamp:0x465b42,drylands:0x8c8056};
@@ -33,6 +34,10 @@ export class FirstPersonRenderer {
   private previousY=0;
   private disposed=false;
   private readonly ray=new THREE.Vector3();
+  private smoothX=0;
+  private smoothZ=0;
+  private lastFrame=0;
+  private bob=0;
   private readonly materials=new Map<string,THREE.MeshStandardMaterial>();
 
   constructor(private readonly canvas:HTMLCanvasElement,private readonly world:RendererWorld){
@@ -99,8 +104,14 @@ export class FirstPersonRenderer {
       const biome=this.world.insideBounds(x,z)?this.world.biomeAt(this.world.seed,x,z):"ocean";
       const floor=new THREE.Mesh(new THREE.PlaneGeometry(1,1),this.material(biome));
       floor.rotation.x=-Math.PI/2;floor.position.set(x,biome==="ocean"?-.18:0,z);this.terrain.add(floor);
+    }
+    for(let z=Math.floor(p.z)-11;z<=Math.floor(p.z)+11;z++)for(let x=Math.floor(p.x)-11;x<=Math.floor(p.x)+11;x++){
       const kind=this.world.resourceAt(x,z);
       if(kind)this.actors.add(this.prop(kind,x,z));
+      if(this.world.waterAt(x,z)){
+        const pool=new THREE.Mesh(new THREE.CircleGeometry(.34,12),new THREE.MeshStandardMaterial({color:0x348eae,transparent:true,opacity:.8,roughness:.2}));
+        pool.rotation.x=-Math.PI/2;pool.position.set(x+.5,.025,z+.5);this.actors.add(pool);
+      }
     }
     for(const structure of this.world.structures())this.actors.add(this.prop(structure.kind,structure.x,structure.z));
     for(const player of this.world.players()){
@@ -132,7 +143,11 @@ export class FirstPersonRenderer {
   private frame(){
     if(this.disposed)return;
     this.rebuild();const p=this.world.position();
-    this.camera.position.set(p.x+.5,1.68,p.z+.5);
+    if(this.lastFrame===0){this.smoothX=p.x+.5;this.smoothZ=p.z+.5;}
+    const now=performance.now(),dt=this.lastFrame?Math.min((now-this.lastFrame)/1000,.05):.016;this.lastFrame=now;
+    this.smoothX+=(p.x+.5-this.smoothX)*Math.min(1,dt*12);this.smoothZ+=(p.z+.5-this.smoothZ)*Math.min(1,dt*12);
+    this.bob+=(Math.abs(this.smoothX-(p.x+.5))+Math.abs(this.smoothZ-(p.z+.5)))*dt*8;
+    this.camera.position.set(this.smoothX,1.68+Math.sin(this.bob)*.018,this.smoothZ);
     this.camera.rotation.order="YXZ";this.camera.rotation.set(this.pitch,this.yaw,0);
     this.renderer.render(this.scene,this.camera);
   }
