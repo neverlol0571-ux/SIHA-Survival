@@ -1,16 +1,18 @@
 import type { WorldPoint } from "./world";
 
 export type ResourceKind = "wood" | "stone" | "berries" | "fiber" | "metal_fragments" | "scrap";
-export type InventoryItem = ResourceKind | "bandages" | "water_bottle";
+export const COMPONENT_ITEMS = ["gears","metal_pipes","sewing_kits","rope","tech_trash"] as const;
+export type ComponentItem = typeof COMPONENT_ITEMS[number];
+export type InventoryItem = ResourceKind | ComponentItem | "bandages" | "water_bottle";
 export type PlayerInventory = Record<InventoryItem, number>;
 export type PlayerEquipment = { stoneAxeDurability: number; stonePickaxeDurability: number };
-export const INVENTORY_ITEMS: readonly InventoryItem[] = ["wood","stone","berries","fiber","metal_fragments","scrap","bandages","water_bottle"];
+export const INVENTORY_ITEMS: readonly InventoryItem[] = ["wood","stone","berries","fiber","metal_fragments","scrap",...COMPONENT_ITEMS,"bandages","water_bottle"];
 export const CRAFTING_RECIPES = {
   stone_axe: { cost: { wood: 5, stone: 3, fiber: 2 }, durability: 50, experience: 15 },
   stone_pickaxe: { cost: { wood: 4, stone: 5, fiber: 2 }, durability: 50, experience: 15 },
   bandage: { cost: { fiber: 3, berries: 2 }, durability: 0, experience: 8 },
 } as const;
-export function emptyInventory(): PlayerInventory { return { wood:0,stone:0,berries:0,fiber:0,metal_fragments:0,scrap:0,bandages:0,water_bottle:0 }; }
+export function emptyInventory(): PlayerInventory { return { wood:0,stone:0,berries:0,fiber:0,metal_fragments:0,scrap:0,gears:0,metal_pipes:0,sewing_kits:0,rope:0,tech_trash:0,bandages:0,water_bottle:0 }; }
 export function normalizePlayerInventory(value: unknown): PlayerInventory {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string,unknown> : {};
   const result = emptyInventory();
@@ -30,21 +32,22 @@ export type PlayerState = {
   equipment: PlayerEquipment; experience: number; level: number;
 };
 export type ResourceNode = { id: string; kind: ResourceKind; x: number; z: number; remaining: number; respawnAtTick?: number };
-export type Structure = { id: string; kind: "shelter" | "campfire"; x: number; z: number; ownerId: string };
+export type Structure = { id: string; kind: "shelter" | "campfire" | "recycler"; x: number; z: number; ownerId: string };
 export type StorageContainer = { id:string; kind:"wooden_chest"; x:number; z:number; ownerId:string; inventory:PlayerInventory; capacity:number };
 export type WaterSource = { id:string; x:number; z:number; remaining:number; capacity:number };
 export type DroppedBag = { id: string; x: number; z: number; ownerId: string; inventory: PlayerInventory; createdTick: number };
 export type SimulationWorld = {
   worldId: string; seed: number; width: number; depth: number; tick: number; revision: number;
-  resourceMultiplier: number; gatherRespawnMultiplier?: number; scrapMultiplier?: number; players: Record<string, PlayerState>;
+  resourceMultiplier: number; gatherRespawnMultiplier?: number; scrapMultiplier?: number; componentMultiplier?: number; recyclerMultiplier?: number; players: Record<string, PlayerState>;
   resources: Record<string, ResourceNode>; structures: Record<string, Structure>;
   storageContainers: Record<string,StorageContainer>; waterSources: Record<string,WaterSource>;
   droppedBags: Record<string, DroppedBag>;
 };
 export type PlayerAction =
   | { type: "move"; dx: -1 | 0 | 1; dz: -1 | 0 | 1 }
-  | { type: "harvest" | "eat_berries" | "build_shelter" | "build_campfire" | "build_chest" | "loot_bag" | "respawn" | "craft_stone_axe" | "craft_stone_pickaxe" | "craft_bandage" | "use_bandage" | "drink_water" }
-  | { type: "deposit_item" | "withdraw_item"; item: InventoryItem; amount: number };
+  | { type: "harvest" | "eat_berries" | "build_shelter" | "build_campfire" | "build_chest" | "build_recycler" | "loot_bag" | "respawn" | "craft_stone_axe" | "craft_stone_pickaxe" | "craft_bandage" | "use_bandage" | "drink_water" }
+  | { type: "deposit_item" | "withdraw_item"; item: InventoryItem; amount: number }
+  | { type: "recycle_item"; item: ComponentItem; amount: number };
 export type ActionResult =
   | { accepted: true; revision: number; player: PlayerState; event: string; bag?: DroppedBag }
   | { accepted: false; code: "PLAYER_NOT_FOUND" | "INVALID_ACTION" | "OUT_OF_BOUNDS" | "COOLDOWN" | "NO_RESOURCE" | "INSUFFICIENT_RESOURCES" | "OCCUPIED" | "PLAYER_DEAD" | "PLAYER_ALIVE" | "RESPAWN_NOT_READY" | "NO_DROPPED_BAG" | "INVENTORY_LIMIT" | "NO_WATER" | "NO_CONTAINER" | "NOT_CONTAINER_OWNER" | "CONTAINER_FULL" | "CONTAINER_EMPTY"; revision: number };
@@ -59,7 +62,7 @@ export function normalizeResourceMultiplier(value: unknown): number {
   const parsed = Number(value);
   return Number.isInteger(parsed) ? Math.max(1, Math.min(100, parsed)) : 1;
 }
-export function createSimulationWorld(worldId: string, seed: number, width = 128, depth = 128, resourceMultiplier = 1, gatherRespawnMultiplier = 1, scrapMultiplier = 1): SimulationWorld {
+export function createSimulationWorld(worldId: string, seed: number, width = 128, depth = 128, resourceMultiplier = 1, gatherRespawnMultiplier = 1, scrapMultiplier = 1, componentMultiplier = 1, recyclerMultiplier = 1): SimulationWorld {
   const w = clamp(Math.floor(width), 16, 2048), d = clamp(Math.floor(depth), 16, 2048);
   const resources: Record<string, ResourceNode> = {};
   const waterSources:Record<string,WaterSource>={};
@@ -70,7 +73,7 @@ export function createSimulationWorld(worldId: string, seed: number, width = 128
     const kind: ResourceKind | null = roll > .965 ? "wood" : roll > .94 ? "stone" : roll > .91 ? "berries" : roll > .885 ? "fiber" : roll > .865 ? "metal_fragments" : roll > .85 ? "scrap" : null;
     if (kind) resources[key(x,z)] = { id: "res-" + key(x,z), kind, x, z, remaining: kind === "wood" ? 3 : 2 };
   }
-  return { worldId, seed, width:w, depth:d, tick:0, revision:0, resourceMultiplier:normalizeResourceMultiplier(resourceMultiplier), gatherRespawnMultiplier:Number.isInteger(gatherRespawnMultiplier)?Math.max(1,Math.min(100,gatherRespawnMultiplier)):1, scrapMultiplier:Number.isInteger(scrapMultiplier)?Math.max(1,Math.min(100,scrapMultiplier)):1, players:{}, resources, structures:{}, storageContainers:{}, waterSources, droppedBags:{} };
+  return { worldId, seed, width:w, depth:d, tick:0, revision:0, resourceMultiplier:normalizeResourceMultiplier(resourceMultiplier), gatherRespawnMultiplier:Number.isInteger(gatherRespawnMultiplier)?Math.max(1,Math.min(100,gatherRespawnMultiplier)):1, scrapMultiplier:Number.isInteger(scrapMultiplier)?Math.max(1,Math.min(100,scrapMultiplier)):1, componentMultiplier:Number.isInteger(componentMultiplier)?Math.max(1,Math.min(100,componentMultiplier)):1, recyclerMultiplier:Number.isInteger(recyclerMultiplier)?Math.max(1,Math.min(100,recyclerMultiplier)):1, players:{}, resources, structures:{}, storageContainers:{}, waterSources, droppedBags:{} };
 }
 export function addPlayer(world: SimulationWorld, playerId: string): SimulationWorld {
   if (!playerId || playerId.length > 128) throw new Error("Invalid player id.");
@@ -157,7 +160,7 @@ export function advanceResourceRespawns(world:SimulationWorld,serverTick:number,
 export function applyPlayerAction(world:SimulationWorld,playerId:string,action:PlayerAction,serverTick:number):{world:SimulationWorld;result:ActionResult}{
   const player=world.players[playerId];
   if(!player)return{world,result:{accepted:false,code:"PLAYER_NOT_FOUND",revision:world.revision}};
-  if(!action||typeof action!=="object"||!["move","harvest","eat_berries","build_shelter","build_campfire","build_chest","loot_bag","respawn","craft_stone_axe","craft_stone_pickaxe","craft_bandage","use_bandage","drink_water","deposit_item","withdraw_item"].includes(action.type))
+  if(!action||typeof action!=="object"||!["move","harvest","eat_berries","build_shelter","build_campfire","build_chest","build_recycler","loot_bag","respawn","craft_stone_axe","craft_stone_pickaxe","craft_bandage","use_bandage","drink_water","deposit_item","withdraw_item"].includes(action.type))
     return{world,result:{accepted:false,code:"INVALID_ACTION",revision:world.revision}};
   if(action.type==="respawn"){
     if(player.alive)return{world,result:{accepted:false,code:"PLAYER_ALIVE",revision:world.revision}};
