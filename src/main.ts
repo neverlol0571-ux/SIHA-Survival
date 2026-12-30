@@ -23,7 +23,7 @@ $("#serverConnect").onclick=async()=>{if(gameConnection.connectionState==="conne
 const canvas=$("#map") as HTMLCanvasElement,ctx=canvas.getContext("2d")!;
 function kind(x:number,y:number){
   if(serverSessionId){const node=serverResources.get(x+","+y);return node&&node.remaining>0?node.kind:"";}
-  const n=Math.abs(Math.sin(seed*12.9898+x*78.233+y*37.719)*43758.5453)%1;
+  const raw=Math.sin(seed*12.9898+x*78.233+y*37.719)*43758.5453;const n=raw-Math.floor(raw);
   const biome=biomeAt(seed,x,y);
   if(biome==="forest")return n>.79?"wood":n>.91?"berries":n>.95?"fiber":"";
   if(biome==="rocklands")return n>.80?"stone":n>.91?"metal_fragments":n>.965?"scrap":"";
