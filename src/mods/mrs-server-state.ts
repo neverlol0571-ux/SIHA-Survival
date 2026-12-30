@@ -14,6 +14,8 @@ export type MRSServerModState = {
   activeSetFingerprint: MRSHash | null;
   worldSchemaVersion: number;
   installed: MRSInstalledMod[];
+  /** Exact package descriptors for the last successfully activated runtime. */
+  activeInstalled: MRSInstalledMod[];
   pendingRestart: boolean;
   lastChangedAt: string | null;
 };
@@ -48,7 +50,7 @@ export function planMRSModChange(
   if (!actorIsOwner) return fail("owner-required", "Only the server owner may change installed mods.");
   if (current.schemaVersion !== 1 || !Number.isSafeInteger(current.revision) || current.revision < 0 ||
       !Number.isSafeInteger(current.worldSchemaVersion) || current.worldSchemaVersion < 1 ||
-      !Array.isArray(current.installed)) return fail("invalid-state", "Persisted mod state is malformed.");
+      !Array.isArray(current.installed) || !Array.isArray(current.activeInstalled)) return fail("invalid-state", "Persisted mod state is malformed.");
 
   const installed = current.installed.map(item => ({ ...item }));
   let index = installed.findIndex(item => item.descriptor.id === operation.packageId);
