@@ -37,7 +37,9 @@ export interface MRSWorldMigrationHost {
     fromSchemaVersion: number;
     toSchemaVersion: number;
     world: SimulationWorld;
+    previousMods: MRSInstalledMod[];
     orderedMods: MRSInstalledMod[];
+    changedWorldMods: MRSInstalledMod[];
     backup: MRSBackupRef;
     limits: { fuel: number; memoryBytes: number; wallClockMs: number };
   }): Promise<SimulationWorld>;
@@ -131,10 +133,17 @@ export async function activatePendingMRSSet(input: {
 
   try {
     let candidateWorld = oldWorld;
-    const migrations = resolution.result.ordered.filter(worldSensitive);
-    if (migrations.length) {
+    const previousById = new Map(state.activeInstalled.map(mod => [mod.descriptor.id, mod]));
+    const desiredById = new Map(resolution.result.ordered.map(mod => [mod.descriptor.id, mod]));
+    const changedWorldMods = [...state.activeInstalled, ...resolution.result.ordered].filter(mod => {
+      if (!worldSensitive(mod)) return false;
+      const previous = previousById.get(mod.descriptor.id);
+      const desired = desiredById.get(mod.descriptor.id);
+      return !previous || !desired || previous.archiveHash !== desired.archiveHash;
+    }).filter((mod, index, all) => all.findIndex(other => other.descriptor.id === mod.descriptor.id) === index);
+    if (changedWorldMods.length) {
       if (!input.migrationHost) throw new Error("A bounded MRS migration host is required; activation was stopped safely.");
-      for (const mod of migrations) {
+      for (const mod of changedWorldMods) {
         if (!mod.descriptor.world.migrationId) {
           throw new Error("Mod " + mod.descriptor.id + " changes world data but declares no migration.");
         }
@@ -145,7 +154,9 @@ export async function activatePendingMRSSet(input: {
         fromSchemaVersion: state.worldSchemaVersion,
         toSchemaVersion: targetSchema,
         world: oldWorld,
+        previousMods: state.activeInstalled,
         orderedMods: resolution.result.ordered,
+        changedWorldMods,
         backup,
         limits: { fuel: 2_000_000, memoryBytes: 128 * 1024 * 1024, wallClockMs: 20_000 },
       });
@@ -179,7 +190,7 @@ export async function activatePendingMRSSet(input: {
       revision: state.revision + 1,
       activeSetFingerprint: ("sha256:" + expectedFingerprint) as MRSServerModState["activeSetFingerprint"],
       activeInstalled: resolution.result.ordered,
-      worldSchemaVersion: migrations.length ? state.worldSchemaVersion + 1 : state.worldSchemaVersion,
+      worldSchemaVersion: changedWorldMods.length ? state.worldSchemaVersion + 1 : state.worldSchemaVersion,
       pendingRestart: false,
       lastChangedAt: (input.now ?? new Date()).toISOString(),
     };
