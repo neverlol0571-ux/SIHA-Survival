@@ -71,7 +71,6 @@ export function validateMRSWorldCommand(
     return { accepted: false, code: "INVALID_COMMAND" };
   }
 
-  let required: MRSCapability;
   let command: MRSWorldCommand;
 
   if (input.type === "world.object.spawn") {
@@ -98,7 +97,6 @@ export function validateMRSWorldCommand(
         }
       }
     }
-    required = "world.generate";
     command = {
       type: "world.object.spawn",
       objectId: input.objectId,
@@ -111,7 +109,6 @@ export function validateMRSWorldCommand(
     if (!hasCapability(context.mod, "world.replace") || !validId(input.objectId)) {
       return { accepted: false, code: hasCapability(context.mod, "world.replace") ? "INVALID_COMMAND" : "CAPABILITY_DENIED" };
     }
-    required = "world.replace";
     command = { type: "world.object.remove", objectId: input.objectId };
   } else if (input.type === "rules.override") {
     if (typeof input.key !== "string" || input.key.length > 128 ||
@@ -119,7 +116,7 @@ export function validateMRSWorldCommand(
       return { accepted: false, code: "INVALID_COMMAND" };
     }
     const prefix = input.key.split(".")[0] + ".";
-    required = RULE_CAPABILITY[prefix];
+    const required = RULE_CAPABILITY[prefix];
     if (!required || !hasCapability(context.mod, required)) return { accepted: false, code: "CAPABILITY_DENIED" };
     if (!(typeof input.value === "string" || typeof input.value === "number" || typeof input.value === "boolean") ||
         (typeof input.value === "number" && !Number.isFinite(input.value)) ||
