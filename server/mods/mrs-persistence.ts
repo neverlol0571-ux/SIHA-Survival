@@ -41,7 +41,7 @@ export async function loadMRSServerState(
       lastChangedAt: null,
     };
   }
-  if (!Number.isSafeInteger(row.revision) || row.revision < 0 ||
+  if (!Number.isSafeInteger(Number(row.revision)) || Number(row.revision) < 0 ||
       !row.state || typeof row.state !== "object" || Array.isArray(row.state)) {
     throw new Error("Persisted MRS state is malformed.");
   }
