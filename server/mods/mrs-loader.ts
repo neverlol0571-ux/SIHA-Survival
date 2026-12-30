@@ -217,8 +217,10 @@ export function verifyMRSArchive(archive: Buffer, trustedPublisherKeys: Readonly
   const manifest = files.find(file => file.path === "manifest.json");
   if (!manifest || manifest.bytes.length > MRS_ARCHIVE_LIMITS.maxManifestBytes) fail("root manifest missing or too large");
   let parsed: unknown;
-  try { parsed = JSON.parse(manifest.bytes.toString("utf8")); }
+  const manifestText = manifest.bytes.toString("utf8");
+  try { parsed = JSON.parse(manifestText); }
   catch { return fail("manifest is not valid JSON"); }
+  if (canonicalJson(parsed) !== manifestText) fail("manifest must use canonical JSON encoding");
   if (!validateMRSDescriptor(parsed)) fail("manifest schema validation failed");
   const descriptor = parsed as MRSModDescriptor;
   if (hashPayload(files) !== descriptor.contentHash) fail("payload SHA-256 mismatch");
