@@ -268,7 +268,9 @@ function snapshotFor(session: Session, currentPlayerId: string): Record<string, 
     bounds: { min_x: 0, max_x: world.width - 1, min_z: 0, max_z: world.depth - 1 },
     players: Object.values(world.players),
     resources: Object.values(world.resources),
-    dropped_bags: Object.values(world.droppedBags ?? {}),\n    storage_containers: Object.values(world.storageContainers ?? {}),\n    water_sources: Object.values(world.waterSources ?? {}),
+    dropped_bags: Object.values(world.droppedBags ?? {}),
+    storage_containers: Object.values(world.storageContainers ?? {}),
+    water_sources: Object.values(world.waterSources ?? {}),
     structures: Object.values(world.structures),
     mrs_objects: Object.values(extended.mrsObjects ?? {}),
     mrs_rule_overrides: extended.mrsRuleOverrides ?? {},
@@ -638,19 +640,28 @@ const webSocketServer = new WebSocketServer({
 httpServer.on("upgrade", (request: IncomingMessage, socket, head) => {
   const url = new URL(request.url ?? "/", "http://localhost");
   if (url.pathname !== "/ws") {
-    socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+    socket.write("HTTP/1.1 404 Not Found\r
+Connection: close\r
+\r
+");
     socket.destroy();
     return;
   }
   const origin = request.headers.origin;
   if (origin && !allowedOrigins.has(origin)) {
-    socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+    socket.write("HTTP/1.1 403 Forbidden\r
+Connection: close\r
+\r
+");
     socket.destroy();
     return;
   }
   const requestedProtocols = (request.headers["sec-websocket-protocol"] ?? "").split(",").map(value => value.trim());
   if (!requestedProtocols.includes("siha.v1")) {
-    socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
+    socket.write("HTTP/1.1 400 Bad Request\r
+Connection: close\r
+\r
+");
     socket.destroy();
     return;
   }
