@@ -369,7 +369,6 @@ async function handleAuthenticatedMessage(
         return;
       }
 
-      detachFromSession(socket, state);
       let session: Session;
       try {
         session = await loadOrCreateSession(lobbyId);
@@ -386,6 +385,7 @@ async function handleAuthenticatedMessage(
           }, lobbyId);
           return;
         }
+        detachFromSession(socket, state);
         await mutateSession(session, async () => {
           const updated = addPlayer(session.world, state.user!.id);
           if (updated !== session.world) {
