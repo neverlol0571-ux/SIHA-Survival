@@ -39,6 +39,7 @@ export async function loadMRSServerState(
       activeSetFingerprint: null,
       worldSchemaVersion: 1,
       installed: [],
+      activeInstalled: [],
       pendingRestart: false,
       lastChangedAt: null,
     };
@@ -53,6 +54,8 @@ export async function loadMRSServerState(
       !Array.isArray(state.installed) || typeof state.pendingRestart !== "boolean") {
     throw new Error("Persisted MRS state failed structural validation.");
   }
+  // Backward-compatible hydration: older state rows predate activeInstalled.
+  if (!Array.isArray(state.activeInstalled)) state.activeInstalled = [];
   return state;
 }
 
