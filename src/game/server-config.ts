@@ -1,4 +1,6 @@
 /** Canonical server configuration. Validated by trusted server code; clients only submit owner intents. */
+import { createSimulationWorld, type SimulationWorld } from "./simulation";
+
 export type ServerVisibility = "public" | "unlisted" | "private";
 export type PvpMode = "enabled" | "disabled" | "safe-zones";
 export type WipeMode = "map-and-player" | "map-only" | "player-only" | "never";
@@ -88,4 +90,18 @@ export function canDamagePlayer(attackerId:string, targetId:string, config:Serve
 
 export function isServerPlayerCapacityAvailable(currentPlayers:number, config:ServerConfig):boolean {
   return Number.isSafeInteger(currentPlayers) && currentPlayers >= 0 && currentPlayers < config.maxPlayers;
+}
+
+
+/** Creates a new authoritative world from validated owner settings. */
+export function createConfiguredSimulationWorld(worldId:string, seed:number, config:ServerConfig):SimulationWorld {
+  if (!validateServerConfig(config)) throw new Error("Invalid server configuration.");
+  const dimensions=createServerWorldDimensions(config);
+  return createSimulationWorld(worldId,seed,dimensions.width,dimensions.depth,config.economy.resourceMultiplier);
+}
+
+/** Compatibility bridge for lobbies created before full server configuration storage. */
+export function configFromLegacyLobby(resourceMultiplier:unknown):ServerConfig {
+  const multiplier=intIn(resourceMultiplier,1,100)?resourceMultiplier:1;
+  return {...DEFAULT_SERVER_CONFIG,economy:{...DEFAULT_SERVER_CONFIG.economy,resourceMultiplier:multiplier}};
 }
