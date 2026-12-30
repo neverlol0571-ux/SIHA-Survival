@@ -262,3 +262,15 @@ test("PvP policy and server capacity follow owner settings", async()=>{
  assert.equal(isServerPlayerCapacityAvailable(49,DEFAULT_SERVER_CONFIG),true);
  assert.equal(isServerPlayerCapacityAvailable(50,DEFAULT_SERVER_CONFIG),false);
 });
+
+
+test("new lobbies use validated configured sector dimensions and legacy resource multiplier",async()=>{
+ const {configFromLegacyLobby,createConfiguredSimulationWorld}=await import("../src/game/server-config");
+ const config=configFromLegacyLobby(7);
+ const world=createConfiguredSimulationWorld("configured",1234,config);
+ assert.equal(world.width,384);
+ assert.equal(world.depth,384);
+ assert.equal(world.resourceMultiplier,7);
+ const invalid={...config,map:{...config.map,sectorsZ:13}};
+ assert.throws(()=>createConfiguredSimulationWorld("invalid",1234,invalid));
+});
