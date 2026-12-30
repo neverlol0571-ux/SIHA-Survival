@@ -77,3 +77,12 @@ The six-stage implementation status is tracked in [`MRS_DEVELOPMENT_STAGES.md`](
 Newly created lobby worlds now pass through `configFromLegacyLobby` and `createConfiguredSimulationWorld`, which validate the canonical configuration before constructing the simulation. The initial default is a 3×3 sector world (128 simulation cells per sector, 384×384 cells total). The existing lobby `resource_multiplier` is carried into the simulation as the resource gather multiplier, preserving compatibility with lobbies created before the full configuration schema.
 
 The configuration module also exposes bounded, tested rule helpers for gather/recycler output, PvP eligibility and player-capacity checks. These are policy primitives, not yet a complete server-owner control panel: full configuration persistence/API, runtime enforcement of every setting, recycler/component gameplay, sector streaming and scheduled wipe/restart workers remain outstanding. Existing saved worlds are loaded unchanged; this change does not resize or wipe them.
+
+
+## Owner-managed configuration persistence
+
+The hosted Supabase schema now stores `game_lobbies.server_config` as JSONB. Lobby creation writes the complete validated configuration. Owners can read/update it through `siha_get_lobby_config` and `siha_update_lobby_config`; both functions require an authenticated owner, and direct anonymous execution is revoked. The update RPC validates the map sector bounds (3–12), resource multiplier (1–100), PvP enum, and player capacity (2–32), then synchronizes the legacy lobby columns used by discovery and membership.
+
+The trusted game server reads this persisted configuration when a world session is first created. It uses configured map dimensions and seed, exposes the server settings in the authoritative snapshot, and rejects new unique player connections when the configured online capacity is reached. Existing world snapshots are deliberately not resized when settings change; map-size/seed changes require a future explicit map-reset workflow.
+
+The lobby creation form currently exposes map X/Z sectors, gather multiplier, player capacity and PvP selection. The complete configuration schema exists, but settings editing after creation and runtime application of every rule (including safe-zone geometry, NPCs, decay, schedules, wipes and recycler/component multipliers) are still pending. The “safe-zones” PvP value is currently a stored policy selection only; safe-zone spatial enforcement is not implemented yet.
