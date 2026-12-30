@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { MRSModOperation, MRSServerModState } from "../../src/mods/mrs-server-state.js";
+import type { MRSHash } from "../../src/mods/mrs-runtime-contract.js";
 
 function canonical(value: unknown): string {
   if (value === null || typeof value === "boolean" || typeof value === "string") return JSON.stringify(value);
@@ -16,8 +17,8 @@ function canonical(value: unknown): string {
   throw new Error("MRS state contains an unsupported value.");
 }
 
-export function hashMRSState(state: MRSServerModState): `MRSHash` {
-  return "sha256:" + createHash("sha256").update(canonical(state), "utf8").digest("hex") as `MRSHash`;
+export function hashMRSState(state: MRSServerModState): MRSHash {
+  return "sha256:" + createHash("sha256").update(canonical(state), "utf8").digest("hex") as MRSHash;
 }
 
 export async function loadMRSServerState(
