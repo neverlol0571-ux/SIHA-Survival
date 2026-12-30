@@ -31,7 +31,7 @@ The worker must independently open the module from a server-controlled package p
 - result: present only for success
 - error: on failure, a stable code and bounded message (maximum 512 characters)
 
-Unknown protocol versions, request IDs, operations and response shapes are rejected. The TypeScript framing decoder validates envelope shape and enforces byte limits. The TypeScript process supervisor now enforces one outstanding request per mod instance, request correlation, deadlines, process liveness, bounded stderr and fail-closed termination on protocol errors. It starts the configured executable with a fixed `worker` argument plus the server-controlled module root, no shell, a private working directory and a deliberately reduced environment.
+Unknown protocol versions, request IDs, operations, envelope fields and response shapes are rejected by both the TypeScript boundary and Rust request decoder. The TypeScript framing decoder validates envelope shape and enforces byte limits. The TypeScript process supervisor now enforces one outstanding request per mod instance, request correlation, deadlines, process liveness, bounded stderr and fail-closed termination on protocol errors. It starts the configured executable with a fixed `worker` argument plus the server-controlled module root, no shell, a private working directory and a deliberately reduced environment.
 
 ## Isolation requirements before production use
 
