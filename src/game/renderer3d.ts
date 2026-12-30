@@ -3,6 +3,7 @@ import * as THREE from "three";
 export type RenderResource = { kind:string; x:number; z:number; remaining:number };
 export type RenderStructure = { kind:string; x:number; z:number };
 export type RenderPlayer = { playerId:string; position:{x:number;z:number} };
+export type RenderBag = { id:string; x:number; z:number };
 
 export type RendererWorld = {
   seed:number;
@@ -12,6 +13,7 @@ export type RendererWorld = {
   resources:()=>RenderResource[];
   structures:()=>RenderStructure[];
   players:()=>RenderPlayer[];
+  droppedBags:()=>RenderBag[];
   insideBounds:(x:number,z:number)=>boolean;
   waterAt:(x:number,z:number)=>boolean;
   equipment:()=>{axe:number;pickaxe:number};
@@ -167,13 +169,14 @@ export class FirstPersonRenderer {
     const stop=()=>{this.dragging=false;};this.canvas.addEventListener("pointerup",stop);this.canvas.addEventListener("pointercancel",stop);this.canvas.addEventListener("pointerleave",stop);
   }
 
-  interactionTarget():{x:number;z:number;kind:"resource"|"water"|"none"}{
+  interactionTarget():{x:number;z:number;kind:"resource"|"water"|"bag"|"none"}{
     const p=this.world.position();
     for(let distance=1;distance<=3;distance+=.5){
       const x=Math.floor(p.x+.5-Math.sin(this.yaw)*distance);
       const z=Math.floor(p.z+.5-Math.cos(this.yaw)*distance);
       if(this.world.resourceAt(x,z))return {x,z,kind:"resource"};
       if(this.world.waterAt(x,z))return {x,z,kind:"water"};
+      if(this.world.droppedBags().some(bag=>bag.x===x&&bag.z===z))return {x,z,kind:"bag"};
     }
     return {x:p.x,z:p.z,kind:"none"};
   }

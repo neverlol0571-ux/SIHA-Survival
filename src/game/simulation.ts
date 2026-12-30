@@ -47,7 +47,8 @@ export type SimulationWorld = {
 export type PlayerAction =
   | { type: "move"; dx: -1 | 0 | 1; dz: -1 | 0 | 1 }
   | { type: "harvest"; x?: number; z?: number }
-  | { type: "eat_berries" | "build_shelter" | "build_campfire" | "build_chest" | "build_recycler" | "loot_bag" | "respawn" | "craft_stone_axe" | "craft_stone_pickaxe" | "craft_bandage" | "use_bandage" | "drink_water" | "fill_water_bottle" | "drink_water_bottle" }
+  | { type: "loot_bag"; x?: number; z?: number }
+  | { type: "eat_berries" | "build_shelter" | "build_campfire" | "build_chest" | "build_recycler" | "respawn" | "craft_stone_axe" | "craft_stone_pickaxe" | "craft_bandage" | "use_bandage" | "drink_water" | "fill_water_bottle" | "drink_water_bottle" }
   | { type: "deposit_item" | "withdraw_item"; item: InventoryItem; amount: number }
   | { type: "recycle_item"; item: ComponentItem; amount: number };
 export type ActionResult =
@@ -261,7 +262,9 @@ export function applyPlayerAction(world:SimulationWorld,playerId:string,action:P
     if(nextPlayer.inventory.scrap+scrapOut>99999||nextPlayer.inventory.metal_fragments+metalOut>99999||nextPlayer.inventory.fiber+fiberOut>99999)return{world,result:{accepted:false,code:"INVENTORY_LIMIT",revision:world.revision}};
     nextPlayer.inventory[action.item]-=action.amount;nextPlayer.inventory.scrap+=scrapOut;nextPlayer.inventory.metal_fragments+=metalOut;nextPlayer.inventory.fiber+=fiberOut;event="recycler.items_processed";
   }else if(action.type==="loot_bag"){
-    const bag=Object.values(droppedBags).find(item=>item.x===player.position.x&&item.z===player.position.z);
+    const targetX=action.x===undefined?player.position.x:action.x,targetZ=action.z===undefined?player.position.z:action.z;
+    if(!Number.isInteger(targetX)||!Number.isInteger(targetZ)||Math.hypot(targetX-player.position.x,targetZ-player.position.z)>2.5)return{world,result:{accepted:false,code:"OUT_OF_REACH",revision:world.revision}};
+    const bag=Object.values(droppedBags).filter(item=>Math.hypot(item.x-targetX,item.z-targetZ)<=0.75).sort((a,b)=>Math.hypot(a.x-player.position.x,a.z-player.position.z)-Math.hypot(b.x-player.position.x,b.z-player.position.z))[0];
     if(!bag)return{world,result:{accepted:false,code:"NO_DROPPED_BAG",revision:world.revision}};
     const bagItems=normalizePlayerInventory(bag.inventory);
     for(const k of INVENTORY_ITEMS)if(nextPlayer.inventory[k]+bagItems[k]>99999)return{world,result:{accepted:false,code:"INVENTORY_LIMIT",revision:world.revision}};
