@@ -158,7 +158,7 @@ export async function handleMRSAdminRequest(
     await withLobbyLock(lobbyId, async () => {
       const state = await loadMRSServerState(config.serviceClient, lobbyId);
       if (request.method === "GET" && !packageId) {
-        json(response, 200, { revision: state.revision, pending_restart: state.pendingRestart, installed: state.installed });
+        json(response, 200, { revision: state.revision, pending_restart: state.pendingRestart, active_set_fingerprint: state.activeSetFingerprint, installed: state.installed, active_installed: state.activeInstalled });
         return;
       }
 
