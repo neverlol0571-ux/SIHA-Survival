@@ -62,6 +62,10 @@ export function planMRSModChange(
     }
     installed.push(validatedCandidate);
     index = installed.length - 1;
+    migrationId = validatedCandidate.descriptor.world.migrationId;
+    requiresWorldMigration = validatedCandidate.descriptor.world.providesCustomGenerator ||
+      validatedCandidate.descriptor.world.providesCustomMap || validatedCandidate.descriptor.world.providesPoi ||
+      validatedCandidate.descriptor.overrides.length > 0;
   }
 
   if (index < 0) return fail("package-not-found", "The requested package is not installed.");
@@ -79,6 +83,10 @@ export function planMRSModChange(
       target.descriptor.overrides.length > 0;
     if (operation.kind === "disable") installed[index] = { ...target, enabled: false };
     else installed.splice(index, 1);
+  }
+
+  if (requiresWorldMigration && !migrationId) {
+    return fail("migration-required", "This change affects world content or rules and needs an explicit, validated migration or a fresh world.");
   }
 
   const resolution = resolveMRSModSet(installed);
