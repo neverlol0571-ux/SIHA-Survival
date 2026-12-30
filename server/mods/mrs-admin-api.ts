@@ -4,7 +4,7 @@ import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { MRSModOperation, MRSServerModState } from "../../src/mods/mrs-server-state.js";
 import { planMRSModChange } from "../../src/mods/mrs-server-state.js";
-import type { MRSCapability, MRSOwnerGrant } from "../../src/mods/mrs-runtime-contract.js";
+import type { MRSCapability, MRSHash, MRSOwnerGrant } from "../../src/mods/mrs-runtime-contract.js";
 import { MRS_ARCHIVE_LIMITS } from "../../src/mods/mrs-security-policy.js";
 import { installAndCommitMRSArchive, removeAndCommitMRSArchive, type MRSLoaderOptions } from "./mrs-loader.js";
 import { commitMRSServerState, loadMRSServerState } from "./mrs-persistence.js";
@@ -204,7 +204,7 @@ export async function handleMRSAdminRequest(
         const operation: Extract<MRSModOperation, { kind: "install" | "update" }> = {
           kind: action,
           packageId: packageIdHeader,
-          archiveHash: "sha256:" + "0".repeat(64),
+          archiveHash: ("sha256:" + "0".repeat(64)) as MRSHash,
         };
         if (!/^[a-z0-9][a-z0-9._-]{2,63}$/.test(operation.packageId)) {
           throw Object.assign(new Error("x-mrs-package-id must contain the package ID."), { statusCode: 400 });
