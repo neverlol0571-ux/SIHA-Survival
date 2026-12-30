@@ -136,7 +136,7 @@ const isSemVer = (value: unknown): value is string =>
   typeof value === "string" && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(value);
 
 const isSafePackagePath = (value: unknown): value is string => {
-  if (!isString(value, 256) || value.includes("\\\\") || value.includes("\0")) return false;
+  if (!isString(value, 256) || value.includes("\\") || value.includes("\0")) return false;
   if (value.startsWith("/") || /^[a-zA-Z]:/.test(value)) return false;
   const parts = value.split("/");
   return parts.every(part => part.length > 0 && part !== "." && part !== "..");
