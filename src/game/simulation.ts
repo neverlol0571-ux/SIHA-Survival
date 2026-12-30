@@ -12,6 +12,9 @@ export type PlayerState = {
   thirst: number;
   lastActionTick: number;
   lastSurvivalTick: number;
+  hungerTickRemainder: number;
+  thirstTickRemainder: number;
+  healthTickRemainder: number;
 };
 export type ResourceNode = {
   id: string;
@@ -49,14 +52,22 @@ export function advanceSurvival(world: SimulationWorld, serverTick: number): Sim
   const players = { ...world.players };
   for (const [id, player] of Object.entries(world.players)) {
     const elapsed = Math.max(0, serverTick - (player.lastSurvivalTick ?? world.tick));
-    if (elapsed < 100) continue;
-    const hungerLoss = Math.floor(elapsed / 600);
-    const thirstLoss = Math.floor(elapsed / 400);
-    const healthLoss = Math.floor(elapsed / 100);
+    if (elapsed < 1) continue;
+    const hungerTicks = (player.hungerTickRemainder ?? 0) + elapsed;
+    const thirstTicks = (player.thirstTickRemainder ?? 0) + elapsed;
+    const healthTicks = (player.healthTickRemainder ?? 0) + elapsed;
+    const hungerLoss = Math.floor(hungerTicks / 600);
+    const thirstLoss = Math.floor(thirstTicks / 400);
     const hunger = Math.max(0, player.hunger - hungerLoss);
     const thirst = Math.max(0, player.thirst - thirstLoss);
+    const healthLoss = Math.floor(healthTicks / 100);
     const health = Math.max(0, player.health - ((hunger === 0 || thirst === 0) ? healthLoss : 0));
-    players[id] = { ...player, hunger, thirst, health, lastSurvivalTick: serverTick };
+    players[id] = {
+      ...player, hunger, thirst, health, lastSurvivalTick: serverTick,
+      hungerTickRemainder: hungerTicks % 600,
+      thirstTickRemainder: thirstTicks % 400,
+      healthTickRemainder: healthTicks % 100,
+    };
     changed = true;
   }
   return changed ? { ...world, tick: serverTick, revision: world.revision + 1, players } : { ...world, tick: serverTick };
@@ -92,7 +103,7 @@ export function addPlayer(world: SimulationWorld, playerId: string): SimulationW
   if (world.players[playerId]) return world;
   const players = { ...world.players, [playerId]: {
     playerId, position: { x: Math.floor(world.width / 2), y: 0, z: Math.floor(world.depth / 2) },
-    inventory: { wood: 0, stone: 0, berries: 0 }, shelters: 0, health: 100, hunger: 100, thirst: 100, lastActionTick: -100, lastSurvivalTick: world.tick
+    inventory: { wood: 0, stone: 0, berries: 0 }, shelters: 0, health: 100, hunger: 100, thirst: 100, lastActionTick: -100, lastSurvivalTick: world.tick, hungerTickRemainder: 0, thirstTickRemainder: 0, healthTickRemainder: 0
   }};
   return { ...world, players, revision: world.revision + 1 };
 }
