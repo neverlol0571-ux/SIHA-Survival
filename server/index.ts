@@ -7,6 +7,7 @@ import { handleMRSAdminRequest } from "./mods/mrs-admin-api.js";
 import { loadMRSServerState } from "./mods/mrs-persistence.js";
 import { checkMRSClientCompatibility, createMRSClientRequirements } from "./mods/mrs-client-compatibility.js";
 import type { MRSInstalledMod } from "../src/mods/mrs-runtime-contract";
+import { configFromLegacyLobby, createConfiguredSimulationWorld } from "../src/game/server-config";
 import {
   createEnvelope,
   isProtocolEnvelope,
@@ -221,7 +222,8 @@ async function loadOrCreateSession(lobbyId: string): Promise<Session> {
     } else {
       const { data: lobby, error: lobbyError } = await persistenceClient.from("game_lobbies").select("resource_multiplier").eq("id", lobbyId).maybeSingle();
       if (lobbyError || !lobby) throw new Error("Could not load lobby settings.");
-      world = createSimulationWorld("lobby-" + lobbyId, randomBytes(4).readUInt32BE(0), 128, 128, normalizeResourceMultiplier(lobby.resource_multiplier));
+      const serverConfig = configFromLegacyLobby(lobby.resource_multiplier);
+      world = createConfiguredSimulationWorld("lobby-" + lobbyId, randomBytes(4).readUInt32BE(0), serverConfig);
       await saveWorldSnapshot(lobbyId, world);
     }
     const mrsState = await loadMRSServerState(persistenceClient, lobbyId);
