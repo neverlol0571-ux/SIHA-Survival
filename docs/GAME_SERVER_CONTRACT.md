@@ -147,3 +147,10 @@ Older persisted snapshots predate the death/respawn fields and dropped-bag colle
 The authoritative inventory now supports wood, stone, berries, fiber, metal fragments, scrap and bandages. Legacy world snapshots are normalized when loaded so older saves retain their existing resource counts and receive zeroed new item slots. Harvesting supports resource-specific stone tools: a stone axe increases wood yield and a stone pickaxe increases stone, metal-fragment and scrap yield; both have server-owned durability. The server validates recipes and ingredient deductions for tools and bandages. Bandages restore health when health is below maximum. Harvesting, crafting and construction award experience; level progression is calculated by the simulation and cannot be submitted by the client.
 
 The survival damage timer was also corrected: health loss begins only after hunger or thirst actually reaches zero, not retroactively for the entire elapsed interval.
+
+
+## Water and player-owned storage
+
+Procedural worlds now include finite water sources. Drinking is a server-authoritative action that consumes one unit from the source and restores thirst by 35, up to the normal maximum. Sources are part of the persisted world snapshot and are deterministically regenerated for older saves.
+
+Players can construct a wooden chest for 12 wood and 4 stone. Each chest has 300 item slots in total and is owner-only in this milestone. Deposits and withdrawals are atomic server actions: the server validates item IDs, positive integer amounts, ownership, chest capacity and player inventory limits before committing both sides. Chest contents persist with the world and are included in snapshots/events. The current client exposes quick actions for drinking, building a chest and moving ten wood; a full touch-friendly storage interface and configurable item selection remain future UI work.
