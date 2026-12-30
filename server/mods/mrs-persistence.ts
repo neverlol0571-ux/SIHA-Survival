@@ -59,7 +59,7 @@ export async function loadMRSServerState(
 export async function commitMRSServerState(input: {
   serviceClient: SupabaseClient;
   lobbyId: string;
-  actorUserId: string;
+  actorUserId: string | null;
   operation: MRSModOperation;
   expectedRevision: number;
   nextState: MRSServerModState;
@@ -129,7 +129,7 @@ export function createMRSActivationStore(serviceClient: SupabaseClient): MRSActi
       return commitMRSServerState({
         serviceClient,
         lobbyId,
-        actorUserId: "00000000-0000-0000-0000-000000000000",
+        actorUserId: null,
         operation: { kind: "enable", packageId },
         expectedRevision,
         nextState,
