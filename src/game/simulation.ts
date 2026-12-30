@@ -132,6 +132,7 @@ export type SurvivalSimulationRules = {
   hungerEnabled?: boolean;
   thirstEnabled?: boolean;
   regenerationMultiplier?: number;
+  environmentDamageMultiplier?: number;
   keepInventoryOnDeath?: boolean;
 };
 
@@ -158,7 +159,8 @@ export function advanceSurvival(world: SimulationWorld, serverTick: number, rule
     const starvingElapsed = Math.max(0,elapsed-starvationStartsAt);
     const starving = (hungerEnabled && hunger===0)||(thirstEnabled && thirst===0);
     const healthTicks = starving ? (current.healthTickRemainder??0)+starvingElapsed : 0;
-    const starvationDamage = starving ? Math.floor(healthTicks/100) : 0;
+    const environmentDamageMultiplier = Number.isFinite(rules.environmentDamageMultiplier) ? Math.max(0, Math.min(10, rules.environmentDamageMultiplier!)) : 1;
+    const starvationDamage = starving ? Math.floor(healthTicks/100 * environmentDamageMultiplier) : 0;
     const regenTicks = !starving && regenerationMultiplier>0 && current.health<100
       ? (current.healthRegenTickRemainder??0)+elapsed : 0;
     const regenInterval = regenerationMultiplier>0 ? Math.max(1,Math.round(500/regenerationMultiplier)) : Number.POSITIVE_INFINITY;
