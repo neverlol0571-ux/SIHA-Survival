@@ -1,5 +1,5 @@
 import { createHash, randomBytes, verify as verifySignature } from "node:crypto";
-import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { inflateRawSync } from "node:zlib";
 import type { MRSModDescriptor, MRSOwnerGrant, MRSInstalledMod, MRSHash } from "../../src/mods/mrs-runtime-contract.js";
@@ -132,6 +132,7 @@ function parseZip(archive: Buffer): MRSVerifiedFile[] {
 
   const files: MRSVerifiedFile[] = [];
   const seen = new Set<string>();
+  const occupiedRanges: Array<{ start: number; end: number }> = [];
   for (const record of records) {
     const key = record.name.toLocaleLowerCase("en-US");
     if (seen.has(key)) fail("duplicate normalized path");
@@ -146,6 +147,16 @@ function parseZip(archive: Buffer): MRSVerifiedFile[] {
     const dataStart = offset + 30 + nameLength + extraLength;
     const dataEnd = dataStart + record.compressed;
     if (dataEnd > centralOffset || localFlags !== record.flags || localMethod !== record.method) fail("local and central headers disagree");
+    const localExtraStart = offset + 30 + nameLength;
+    for (let p = localExtraStart; p < dataStart;) {
+      if (p + 4 > dataStart) fail("malformed local ZIP extra field");
+      const id = archive.readUInt16LE(p);
+      const size = archive.readUInt16LE(p + 2);
+      if (p + 4 + size > dataStart) fail("truncated local ZIP extra field");
+      if (id === 0x0001) fail("local ZIP64 extra field is forbidden");
+      p += 4 + size;
+    }
+    occupiedRanges.push({ start: offset, end: dataEnd });
     let localName: string;
     try { localName = utf8.decode(archive.subarray(offset + 30, offset + 30 + nameLength)); }
     catch { return fail("invalid local UTF-8 path"); }
@@ -159,6 +170,10 @@ function parseZip(archive: Buffer): MRSVerifiedFile[] {
     } catch { return fail("invalid or oversized DEFLATE stream"); }
     if (bytes.length !== record.expanded || crc32(bytes) !== record.crc) fail("file size or CRC mismatch");
     files.push({ path: record.name, bytes });
+  }
+  occupiedRanges.sort((a, b) => a.start - b.start);
+  for (let i = 1; i < occupiedRanges.length; i++) {
+    if (occupiedRanges[i].start < occupiedRanges[i - 1].end) fail("overlapping ZIP local records");
   }
   return files;
 }
@@ -214,8 +229,9 @@ export function verifyMRSArchive(archive: Buffer, trustedPublisherKeys: Readonly
 
 async function ensurePrivateDirectory(directory: string): Promise<void> {
   await mkdir(directory, { recursive: true, mode: 0o700 });
-  const info = await stat(directory);
-  if (!info.isDirectory()) fail("storage path is not a directory");
+  const info = await lstat(directory);
+  if (!info.isDirectory() || info.isSymbolicLink()) fail("storage path must be a real directory, not a link");
+  await chmod(directory, 0o700);
 }
 
 async function writeExclusive(filePath: string, bytes: Buffer): Promise<void> {
@@ -253,7 +269,7 @@ export async function installMRSArchive(input: {
   try {
     await writeExclusive(path.join(staging, "package.mrs"), input.archive);
     for (const file of verified.files) await writeExclusive(path.join(staging, "content", ...file.path.split("/")), file.bytes);
-    await mkdir(path.dirname(finalDirectory), { recursive: true, mode: 0o700 });
+    await ensurePrivateDirectory(path.dirname(finalDirectory));
     try { await stat(finalDirectory); fail("this exact package version is already present"); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
     await rename(staging, finalDirectory);
@@ -280,6 +296,8 @@ export async function removeStoredMRSArchive(input: {
   const root = path.resolve(input.storageRoot, "packages") + path.sep;
   const target = path.resolve(input.packageDirectory);
   if (!target.startsWith(root) || target === root.slice(0, -1)) fail("refusing to remove outside the MRS package store");
+  const info = await lstat(target);
+  if (!info.isDirectory() || info.isSymbolicLink()) fail("refusing to remove a non-directory or linked package path");
   await rm(target, { recursive: true, force: false });
 }
 
