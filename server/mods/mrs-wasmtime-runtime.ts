@@ -152,7 +152,15 @@ export class MRSWasmtimeRuntime implements MRSRuntimeHost {
       throw new Error("Previous MRS runtime does not match the durable active package set.");
     }
     await this.options.activateAtBoundary(lobbyId, current, previous);
+    const displaced = this.active.get(lobbyId);
     this.active.set(lobbyId, prior);
+    if (displaced && displaced.opaqueId !== prior.opaqueId) {
+      const retained = new Set(prior.workers.map(item => item.mod.descriptor.id + "/" + item.moduleSha256));
+      await Promise.all(displaced.workers
+        .filter(item => !retained.has(item.mod.descriptor.id + "/" + item.moduleSha256))
+        .map(item => this.options.supervisor.stopVersion(lobbyId, item.mod.descriptor.id, item.moduleSha256)));
+      this.runtimeSets.delete(displaced.opaqueId);
+    }
   }
 
   async discardPrepared(prepared: MRSPreparedRuntime): Promise<void> {
