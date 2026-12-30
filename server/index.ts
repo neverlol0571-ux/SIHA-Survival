@@ -692,7 +692,15 @@ const survivalTimer = setInterval(() => {
   for (const session of sessions.values()) {
     void mutateSession(session, async () => {
       const tick = Math.max(session.world.tick + 1, serverTick);
-      const aged = advanceResourceRespawns(advanceSurvival(session.world, tick, { hungerEnabled: session.config.survival.hungerEnabled, thirstEnabled: session.config.survival.thirstEnabled, regenerationMultiplier: session.config.survival.regenerationMultiplier }), tick, session.config.economy.gatherRespawnMultiplier);
+      const survival = advanceSurvival(session.world, tick, {
+        hungerEnabled: session.config.survival.hungerEnabled,
+        thirstEnabled: session.config.survival.thirstEnabled,
+        regenerationMultiplier: session.config.survival.regenerationMultiplier,
+        environmentDamageMultiplier: session.config.survival.environmentDamageMultiplier,
+        keepInventoryOnDeath: session.config.progression.keepInventoryOnDeath,
+      });
+      const respawned = advanceResourceRespawns(survival, tick, session.config.economy.gatherRespawnMultiplier);
+      const aged = advanceDroppedBagDecay(respawned, tick);
       if (aged === session.world || aged.revision === session.world.revision) return;
       await saveWorldSnapshot(session.lobbyId, aged);
       session.world = aged;
