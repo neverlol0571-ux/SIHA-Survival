@@ -53,7 +53,7 @@ export interface MRSActivationStore {
     lobbyId: string;
     expectedRevision: number;
     nextState: MRSServerModState;
-    operation: "rollback" | "enable" | "disable" | "install" | "update" | "remove";
+    operation: "activate";
     packageId: string;
   }): Promise<boolean>;
 }
@@ -188,7 +188,7 @@ export async function activatePendingMRSSet(input: {
       lobbyId: input.lobbyId,
       expectedRevision: state.revision,
       nextState,
-      operation: "enable",
+      operation: "activate",
       packageId: primaryPackage,
     });
     if (!committed) throw new Error("MRS state revision changed during activation; activation cannot be committed.");
