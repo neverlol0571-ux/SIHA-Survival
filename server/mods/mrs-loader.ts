@@ -1,0 +1,291 @@
+import { createHash, randomBytes, verify as verifySignature } from "node:crypto";
+import { mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
+import path from "node:path";
+import { inflateRawSync } from "node:zlib";
+import type { MRSModDescriptor, MRSOwnerGrant, MRSInstalledMod, MRSHash } from "../../src/mods/mrs-runtime-contract.js";
+import { validateMRSDescriptor } from "../../src/mods/mrs-runtime-contract.js";
+import { MRS_ARCHIVE_LIMITS, validateMRSArchiveIndex, type MRSArchiveEntry } from "../../src/mods/mrs-security-policy.js";
+
+const EOCD = 0x06054b50;
+const CENTRAL = 0x02014b50;
+const LOCAL = 0x04034b50;
+const utf8 = new TextDecoder("utf-8", { fatal: true });
+
+export type MRSVerifiedFile = { path: string; bytes: Buffer };
+export type MRSVerifiedArchive = {
+  descriptor: MRSModDescriptor;
+  archiveHash: MRSHash;
+  files: MRSVerifiedFile[];
+};
+
+export type MRSLoaderOptions = {
+  storageRoot: string;
+  trustedPublisherKeys: Readonly<Record<string, string>>;
+};
+
+export type MRSInstallResult = {
+  installed: MRSInstalledMod;
+  packageDirectory: string;
+  archiveHash: MRSHash;
+};
+
+function fail(message: string): never { throw new Error("MRS: " + message); }
+
+function crc32(bytes: Buffer): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function safePath(raw: string): string {
+  if (!raw || raw.length > MRS_ARCHIVE_LIMITS.maxPathLength || raw.includes("\0")) fail("invalid package path");
+  const value = raw.replace(/\\/g, "/");
+  if (value.startsWith("/") || /^[a-zA-Z]:/.test(value) || value.startsWith("//")) fail("absolute package path");
+  const parts = value.split("/");
+  if (parts.some(part => !part || part === "." || part === ".." || /[<>:"|?*]/.test(part))) fail("unsafe package path");
+  return parts.join("/");
+}
+
+function findEocd(archive: Buffer): number {
+  const minimum = Math.max(0, archive.length - 22 - 65_535);
+  for (let offset = archive.length - 22; offset >= minimum; offset--) {
+    if (archive.readUInt32LE(offset) === EOCD) {
+      const commentLength = archive.readUInt16LE(offset + 20);
+      if (offset + 22 + commentLength === archive.length) return offset;
+    }
+  }
+  return fail("ZIP end-of-central-directory record not found");
+}
+
+function parseZip(archive: Buffer): MRSVerifiedFile[] {
+  if (archive.length < 22 || archive.length > MRS_ARCHIVE_LIMITS.maxArchiveBytes) fail("archive size outside limit");
+  const end = findEocd(archive);
+  const disk = archive.readUInt16LE(end + 4);
+  const centralDisk = archive.readUInt16LE(end + 6);
+  const diskEntries = archive.readUInt16LE(end + 8);
+  const totalEntries = archive.readUInt16LE(end + 10);
+  const centralSize = archive.readUInt32LE(end + 12);
+  const centralOffset = archive.readUInt32LE(end + 16);
+  if (disk !== 0 || centralDisk !== 0 || diskEntries !== totalEntries) fail("multi-disk ZIP is forbidden");
+  if (totalEntries === 0xffff || centralSize === 0xffffffff || centralOffset === 0xffffffff) fail("ZIP64 is forbidden");
+  if (totalEntries < 1 || totalEntries > MRS_ARCHIVE_LIMITS.maxEntries) fail("entry count outside limit");
+  if (centralOffset + centralSize !== end) fail("invalid central directory bounds");
+
+  const records: Array<{ name: string; kind: "file" | "directory"; compressed: number; expanded: number; crc: number; method: number; flags: number; localOffset: number }> = [];
+  let cursor = centralOffset;
+  for (let index = 0; index < totalEntries; index++) {
+    if (cursor + 46 > end || archive.readUInt32LE(cursor) !== CENTRAL) fail("invalid ZIP central directory entry");
+    const madeBy = archive.readUInt16LE(cursor + 4);
+    const flags = archive.readUInt16LE(cursor + 8);
+    const method = archive.readUInt16LE(cursor + 10);
+    const crc = archive.readUInt32LE(cursor + 16);
+    const compressed = archive.readUInt32LE(cursor + 20);
+    const expanded = archive.readUInt32LE(cursor + 24);
+    const nameLength = archive.readUInt16LE(cursor + 28);
+    const extraLength = archive.readUInt16LE(cursor + 30);
+    const commentLength = archive.readUInt16LE(cursor + 32);
+    const startDisk = archive.readUInt16LE(cursor + 34);
+    const externalAttributes = archive.readUInt32LE(cursor + 38);
+    const localOffset = archive.readUInt32LE(cursor + 42);
+    const recordEnd = cursor + 46 + nameLength + extraLength + commentLength;
+    if (recordEnd > end) fail("truncated central directory entry");
+    if ((flags & 1) !== 0 || (flags & 0x40) !== 0) fail("encrypted ZIP entries are forbidden");
+    if ((flags & 0x800) === 0) fail("ZIP entry names must use UTF-8");
+    if (method !== 0 && method !== 8) fail("only STORE and DEFLATE are supported");
+    if (startDisk !== 0 || compressed === 0xffffffff || expanded === 0xffffffff || localOffset === 0xffffffff) fail("split or ZIP64 entry is forbidden");
+    const extraStart = cursor + 46 + nameLength;
+    for (let p = extraStart; p < extraStart + extraLength;) {
+      if (p + 4 > extraStart + extraLength) fail("malformed ZIP extra field");
+      const id = archive.readUInt16LE(p);
+      const size = archive.readUInt16LE(p + 2);
+      if (p + 4 + size > extraStart + extraLength) fail("truncated ZIP extra field");
+      if (id === 0x0001) fail("ZIP64 extra field is forbidden");
+      p += 4 + size;
+    }
+    let rawName: string;
+    try { rawName = utf8.decode(archive.subarray(cursor + 46, cursor + 46 + nameLength)); }
+    catch { return fail("invalid UTF-8 package path"); }
+    const isDirectory = rawName.endsWith("/");
+    const name = safePath(isDirectory ? rawName.slice(0, -1) : rawName);
+    const hostSystem = madeBy >>> 8;
+    const unixMode = externalAttributes >>> 16;
+    const fileType = unixMode & 0xf000;
+    if (hostSystem === 3 && fileType !== 0 && fileType !== 0x8000 && fileType !== 0x4000) fail("special files and links are forbidden");
+    if (hostSystem === 3 && fileType === 0xa000) fail("symbolic links are forbidden");
+    if (isDirectory && expanded !== 0) fail("directory entry contains data");
+    records.push({ name, kind: isDirectory ? "directory" : "file", compressed, expanded, crc, method, flags, localOffset });
+    cursor = recordEnd;
+  }
+  if (cursor !== end) fail("central directory size mismatch");
+
+  const index: MRSArchiveEntry[] = records.map(record => ({
+    path: record.name,
+    kind: record.kind,
+    compressedBytes: record.compressed,
+    expandedBytes: record.expanded,
+  }));
+  const validation = validateMRSArchiveIndex(index, archive.length);
+  if (!validation.valid) fail(validation.errors.join("; "));
+
+  const files: MRSVerifiedFile[] = [];
+  const seen = new Set<string>();
+  for (const record of records) {
+    const key = record.name.toLocaleLowerCase("en-US");
+    if (seen.has(key)) fail("duplicate normalized path");
+    seen.add(key);
+    if (record.kind === "directory") continue;
+    const offset = record.localOffset;
+    if (offset + 30 > centralOffset || archive.readUInt32LE(offset) !== LOCAL) fail("invalid local file header");
+    const localFlags = archive.readUInt16LE(offset + 6);
+    const localMethod = archive.readUInt16LE(offset + 8);
+    const nameLength = archive.readUInt16LE(offset + 26);
+    const extraLength = archive.readUInt16LE(offset + 28);
+    const dataStart = offset + 30 + nameLength + extraLength;
+    const dataEnd = dataStart + record.compressed;
+    if (dataEnd > centralOffset || localFlags !== record.flags || localMethod !== record.method) fail("local and central headers disagree");
+    let localName: string;
+    try { localName = utf8.decode(archive.subarray(offset + 30, offset + 30 + nameLength)); }
+    catch { return fail("invalid local UTF-8 path"); }
+    if (safePath(localName) !== record.name) fail("local and central paths disagree");
+    const compressedBytes = archive.subarray(dataStart, dataEnd);
+    let bytes: Buffer;
+    try {
+      bytes = record.method === 0
+        ? Buffer.from(compressedBytes)
+        : inflateRawSync(compressedBytes, { maxOutputLength: MRS_ARCHIVE_LIMITS.maxSingleFileBytes });
+    } catch { return fail("invalid or oversized DEFLATE stream"); }
+    if (bytes.length !== record.expanded || crc32(bytes) !== record.crc) fail("file size or CRC mismatch");
+    files.push({ path: record.name, bytes });
+  }
+  return files;
+}
+
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value === "boolean" || typeof value === "string") return JSON.stringify(value);
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) fail("non-finite manifest number");
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return "{" + Object.keys(record).sort().map(key => JSON.stringify(key) + ":" + canonicalJson(record[key])).join(",") + "}";
+  }
+  return fail("unsupported manifest value");
+}
+
+function hashPayload(files: MRSVerifiedFile[]): MRSHash {
+  const hash = createHash("sha256");
+  for (const file of files.filter(file => file.path !== "manifest.json").sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)))) {
+    const name = Buffer.from(file.path, "utf8");
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(name.length);
+    const size = Buffer.alloc(8);
+    size.writeBigUInt64BE(BigInt(file.bytes.length));
+    hash.update(length).update(name).update(size).update(file.bytes);
+  }
+  return "sha256:" + hash.digest("hex");
+}
+
+export function verifyMRSArchive(archive: Buffer, trustedPublisherKeys: Readonly<Record<string, string>>): MRSVerifiedArchive {
+  const files = parseZip(archive);
+  const manifest = files.find(file => file.path === "manifest.json");
+  if (!manifest || manifest.bytes.length > MRS_ARCHIVE_LIMITS.maxManifestBytes) fail("root manifest missing or too large");
+  let parsed: unknown;
+  try { parsed = JSON.parse(manifest.bytes.toString("utf8")); }
+  catch { return fail("manifest is not valid JSON"); }
+  if (!validateMRSDescriptor(parsed)) fail("manifest schema validation failed");
+  const descriptor = parsed as MRSModDescriptor;
+  if (hashPayload(files) !== descriptor.contentHash) fail("payload SHA-256 mismatch");
+  const publicKey = trustedPublisherKeys[descriptor.signature.keyId];
+  if (!publicKey) fail("publisher key is not trusted");
+  const signatureBytes = Buffer.from(descriptor.signature.value, "base64");
+  if (signatureBytes.length !== 64) fail("invalid Ed25519 signature length");
+  const unsigned = structuredClone(descriptor);
+  unsigned.signature.value = "";
+  const signedBytes = Buffer.from("MRS2\n" + canonicalJson(unsigned), "utf8");
+  if (!verifySignature(null, signedBytes, publicKey, signatureBytes)) fail("publisher signature verification failed");
+  const archiveHash = "sha256:" + createHash("sha256").update(archive).digest("hex") as MRSHash;
+  return { descriptor, archiveHash, files };
+}
+
+async function ensurePrivateDirectory(directory: string): Promise<void> {
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const info = await stat(directory);
+  if (!info.isDirectory()) fail("storage path is not a directory");
+}
+
+async function writeExclusive(filePath: string, bytes: Buffer): Promise<void> {
+  await mkdir(path.dirname(filePath), { recursive: true, mode: 0o700 });
+  const handle = await open(filePath, "wx", 0o600);
+  try { await handle.writeFile(bytes); await handle.sync(); }
+  finally { await handle.close(); }
+}
+
+export async function installMRSArchive(input: {
+  archive: Buffer;
+  options: MRSLoaderOptions;
+  ownerGrant: MRSOwnerGrant;
+  actorIsOwner: boolean;
+}): Promise<MRSInstallResult> {
+  if (!input.actorIsOwner) fail("only the server owner may install mods");
+  if (input.ownerGrant.modId.length === 0) fail("owner grant must identify the package");
+  const verified = verifyMRSArchive(input.archive, input.options.trustedPublisherKeys);
+  if (input.ownerGrant.modId !== verified.descriptor.id) fail("owner grant package ID mismatch");
+  const approved = new Set(input.ownerGrant.capabilities);
+  for (const capability of verified.descriptor.requestedCapabilities) {
+    if (!approved.has(capability)) fail("owner has not granted capability " + capability);
+  }
+
+  const root = path.resolve(input.options.storageRoot);
+  const quarantineRoot = path.join(root, "quarantine");
+  const packagesRoot = path.join(root, "packages");
+  await ensurePrivateDirectory(root);
+  await ensurePrivateDirectory(quarantineRoot);
+  await ensurePrivateDirectory(packagesRoot);
+  const nonce = randomBytes(16).toString("hex");
+  const staging = path.join(quarantineRoot, nonce);
+  const finalDirectory = path.join(packagesRoot, verified.descriptor.id, verified.descriptor.version + "-" + verified.archiveHash.slice(7, 23));
+  await mkdir(staging, { recursive: false, mode: 0o700 });
+  try {
+    await writeExclusive(path.join(staging, "package.mrs"), input.archive);
+    for (const file of verified.files) await writeExclusive(path.join(staging, "content", ...file.path.split("/")), file.bytes);
+    await mkdir(path.dirname(finalDirectory), { recursive: true, mode: 0o700 });
+    try { await stat(finalDirectory); fail("this exact package version is already present"); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+    await rename(staging, finalDirectory);
+  } catch (error) {
+    await rm(staging, { recursive: true, force: true });
+    throw error;
+  }
+
+  const installed: MRSInstalledMod = {
+    descriptor: verified.descriptor,
+    archiveHash: verified.archiveHash,
+    enabled: false,
+    ownerGrant: input.ownerGrant,
+  };
+  return { installed, packageDirectory: finalDirectory, archiveHash: verified.archiveHash };
+}
+
+export async function removeStoredMRSArchive(input: {
+  packageDirectory: string;
+  storageRoot: string;
+  actorIsOwner: boolean;
+}): Promise<void> {
+  if (!input.actorIsOwner) fail("only the server owner may remove mods");
+  const root = path.resolve(input.storageRoot, "packages") + path.sep;
+  const target = path.resolve(input.packageDirectory);
+  if (!target.startsWith(root) || target === root.slice(0, -1)) fail("refusing to remove outside the MRS package store");
+  await rm(target, { recursive: true, force: false });
+}
+
+export async function readStoredMRSArchive(packageDirectory: string): Promise<Buffer> {
+  const archivePath = path.join(packageDirectory, "package.mrs");
+  const info = await stat(archivePath);
+  if (!info.isFile() || info.size > MRS_ARCHIVE_LIMITS.maxArchiveBytes) fail("stored archive is invalid");
+  return readFile(archivePath);
+}
