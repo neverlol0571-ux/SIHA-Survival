@@ -96,3 +96,14 @@ The owner configuration RPCs use PostgreSQL invoker security and rely on the exi
 The trusted server now applies the lobby's `survival.hungerEnabled`, `survival.thirstEnabled`, and `survival.regenerationMultiplier` values during both action-driven and periodic world ticks. Disabled needs are held at 100 and cannot trigger starvation; enabled needs continue using server-owned elapsed ticks. Regeneration is applied only while the player is not starving, is capped at 100 health, and scales with the configured multiplier. Starvation damage still starts only after an enabled need reaches zero; the regression tests cover an already-empty meter as well as the exact depletion boundary.
 
 The server snapshot now includes `world_time`, derived from the authoritative 100 ms server tick and the configured day/night lengths. It reports day number, day/night phase, phase progress and cycle progress. This is a server-side clock contract; a client visual transition or lighting renderer is not implemented yet. Temperature simulation and configurable environmental damage are also not wired to gameplay at this milestone.
+
+
+## Resource regeneration, components and recycler
+
+Resource nodes now become depleted after their final unit is gathered and receive a server-tick respawn deadline. At the default 1× gather-respawn setting the delay is one game hour (36,000 authoritative 100 ms ticks); higher values shorten the delay proportionally, down to 36 seconds at 100×. The periodic server loop and action path both process due respawns. The depleted-node deadline is persisted in the compact world snapshot and restored after a server restart.
+
+The economy settings are now wired into gathering separately: ordinary resources use `resourceMultiplier`, scrap uses `scrapMultiplier`, component drops use `componentMultiplier`, and recycling outputs use `recyclerMultiplier`. Harvesting scrap deterministically grants one of five component types (gears, metal pipes, sewing kits, rope, or tech trash), multiplied by the configured component rate.
+
+A player can build a recycler for 20 wood and 15 metal fragments. It is owner-operated and converts components into scrap, metal fragments, or fiber according to server-defined recipes; the configured recycler multiplier scales output. The client exposes component counts, recycler construction, and one-item recycle controls for all five component types. Component items are also supported by inventory normalization, dropped bags, and owner chest transfers.
+
+The current recycler is a functional first pass: there is no recycler animation, timed processing queue, fuel requirement, durability, or owner settings UI yet. The broader loot-table and POI/container loot systems remain future work.
