@@ -344,7 +344,9 @@ export function verifyMRSArchive(archive: Buffer, trustedPublisherKeys: Readonly
   const manifest = files.find(file => file.path === "manifest.json");
   if (!manifest || manifest.bytes.length > MRS_ARCHIVE_LIMITS.maxManifestBytes) fail("root manifest missing or too large");
   let parsed: unknown;
-  const manifestText = manifest.bytes.toString("utf8");
+  let manifestText: string;
+  try { manifestText = utf8.decode(manifest.bytes); }
+  catch { return fail("manifest must be valid UTF-8"); }
   if (manifestText.charCodeAt(0) === 0xfeff) fail("manifest must not contain a UTF-8 BOM");
   rejectDuplicateJsonKeys(manifestText);
   try { parsed = JSON.parse(manifestText); }
@@ -359,7 +361,9 @@ export function verifyMRSArchive(archive: Buffer, trustedPublisherKeys: Readonly
   const publicKey = trustedPublisherKeys[descriptor.signature.keyId];
   if (!publicKey) fail("publisher key is not trusted");
   const signatureBytes = Buffer.from(descriptor.signature.value, "base64");
-  if (signatureBytes.length !== 64) fail("invalid Ed25519 signature length");
+  if (signatureBytes.length !== 64 || signatureBytes.toString("base64") !== descriptor.signature.value) {
+    fail("invalid or non-canonical Ed25519 signature encoding");
+  }
   const unsigned = structuredClone(descriptor);
   unsigned.signature.value = "";
   const signedBytes = Buffer.from("MRS2\n" + canonicalJson(unsigned), "utf8");
