@@ -633,6 +633,22 @@ httpServer.on("upgrade", (request: IncomingMessage, socket, head) => {
 
 webSocketServer.on("connection", onConnection);
 
+const survivalTimer = setInterval(() => {
+  const serverTick = Math.floor(Date.now() / 100);
+  for (const session of sessions.values()) {
+    void mutateSession(session, async () => {
+      const aged = advanceSurvival(session.world, Math.max(session.world.tick + 1, serverTick));
+      if (aged === session.world || aged.revision === session.world.revision) return;
+      await saveWorldSnapshot(session.lobbyId, aged);
+      session.world = aged;
+      for (const player of Object.values(aged.players)) {
+        broadcast(session, "player.state", { player, revision: aged.revision });
+      }
+    }).catch(() => disconnectAllSessionsForUpstreamFailure());
+  }
+}, 10_000);
+survivalTimer.unref();
+
 const upstreamHealthTimer = setInterval(async () => {
   if (sessions.size === 0) return;
   const { error } = await persistenceClient.from("game_lobbies").select("id").limit(1);
@@ -650,6 +666,7 @@ httpServer.listen(PORT, "0.0.0.0", () => {
 
 function shutdown(): void {
   clearInterval(upstreamHealthTimer);
+  clearInterval(survivalTimer);
   for (const session of sessions.values()) {
     for (const peer of session.peers) peer.close(1001, "Server shutting down");
   }
