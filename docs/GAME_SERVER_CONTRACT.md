@@ -120,3 +120,8 @@ The client includes `mrs_packages` in `session.join`. The server rejects the joi
 The browser client currently reports an empty package set. This is intentional fail-closed behavior: it can join vanilla worlds, but cannot enter a world requiring client-side mods until client package download, signature/hash verification, installation and runtime support are implemented. The server does not trust a client's package report as executable code; it is only a compatibility claim checked against the activated server manifest.
 
 The session caches the activated package set when first loaded. A future live activation coordinator must refresh/restart that session atomically; the current activation coordinator is not yet wired to live sessions. Package delivery and client-side execution remain pending.
+
+
+## Live player presence
+
+The authoritative server broadcasts `player.presence` when a player enters or leaves a lobby. A player's presence remains online while at least one authenticated socket for that account remains connected, so opening a second device/tab does not incorrectly mark the player offline. Clients keep a live player roster, update remote positions from `player.state`, and remove disconnected players. A fresh `session.snapshot` remains the source of truth after joining or reconnecting.
