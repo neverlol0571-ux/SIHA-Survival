@@ -96,11 +96,21 @@ export function createSimulationWorld(worldId: string, seed: number, width = 128
   }
   return { worldId, seed, width:w, depth:d, tick:0, revision:0, resourceMultiplier:normalizeResourceMultiplier(resourceMultiplier), gatherRespawnMultiplier:Number.isInteger(gatherRespawnMultiplier)?Math.max(1,Math.min(100,gatherRespawnMultiplier)):1, scrapMultiplier:Number.isInteger(scrapMultiplier)?Math.max(1,Math.min(100,scrapMultiplier)):1, componentMultiplier:Number.isInteger(componentMultiplier)?Math.max(1,Math.min(100,componentMultiplier)):1, recyclerMultiplier:Number.isInteger(recyclerMultiplier)?Math.max(1,Math.min(100,recyclerMultiplier)):1, players:{}, resources, structures:{}, storageContainers:{}, waterSources, droppedBags:{} };
 }
+function findSafeSpawn(world:SimulationWorld,originX=Math.floor(world.width/2),originZ=Math.floor(world.depth/2)):{x:number;y:number;z:number}{
+  for(let radius=0;radius<Math.max(world.width,world.depth);radius++){
+    for(let dz=-radius;dz<=radius;dz++)for(let dx=-radius;dx<=radius;dx++){
+      if(Math.max(Math.abs(dx),Math.abs(dz))!==radius)continue;
+      const x=originX+dx,z=originZ+dz;
+      if(x>=0&&z>=0&&x<world.width&&z<world.depth&&biomeAt(world.seed,x,z)!=="ocean"&&!world.structures[key(x,z)]&&!world.storageContainers[key(x,z)])return{x,y:0,z};
+    }
+  }
+  return{x:originX,y:0,z:originZ};
+}
 export function addPlayer(world: SimulationWorld, playerId: string): SimulationWorld {
   if (!playerId || playerId.length > 128) throw new Error("Invalid player id.");
   if (world.players[playerId]) return world;
   const players = { ...world.players, [playerId]: {
-    playerId, position:{x:Math.floor(world.width/2),y:0,z:Math.floor(world.depth/2)},
+    playerId, position:findSafeSpawn(world),
     inventory:emptyInventory(), equipment:{stoneAxeDurability:0,stonePickaxeDurability:0}, experience:0,level:1, shelters:0, health:100,hunger:100,thirst:100,
     alive:true,deaths:0,respawnAtTick:null,lastActionTick:-100,lastSurvivalTick:world.tick,
     hungerTickRemainder:0,thirstTickRemainder:0,healthTickRemainder:0,healthRegenTickRemainder:0,
@@ -191,7 +201,7 @@ export function applyPlayerAction(world:SimulationWorld,playerId:string,action:P
   if(action.type==="respawn"){
     if(player.alive)return{world,result:{accepted:false,code:"PLAYER_ALIVE",revision:world.revision}};
     if(player.respawnAtTick!==null&&serverTick<player.respawnAtTick)return{world,result:{accepted:false,code:"RESPAWN_NOT_READY",revision:world.revision}};
-    const next:PlayerState={...player,position:{x:Math.floor(world.width/2),y:0,z:Math.floor(world.depth/2)},inventory:normalizePlayerInventory(player.inventory),equipment:player.equipment??{stoneAxeDurability:0,stonePickaxeDurability:0},experience:player.experience??0,level:player.level??1,health:100,hunger:75,thirst:75,alive:true,respawnAtTick:null,lastActionTick:serverTick,lastSurvivalTick:serverTick,hungerTickRemainder:0,thirstTickRemainder:0,healthTickRemainder:0};
+    const next:PlayerState={...player,position:findSafeSpawn(world),inventory:normalizePlayerInventory(player.inventory),equipment:player.equipment??{stoneAxeDurability:0,stonePickaxeDurability:0},experience:player.experience??0,level:player.level??1,health:100,hunger:75,thirst:75,alive:true,respawnAtTick:null,lastActionTick:serverTick,lastSurvivalTick:serverTick,hungerTickRemainder:0,thirstTickRemainder:0,healthTickRemainder:0};
     const nextWorld={...world,tick:Math.max(world.tick,serverTick),revision:world.revision+1,players:{...world.players,[playerId]:next}};
     return{world:nextWorld,result:{accepted:true,revision:nextWorld.revision,player:next,event:"player.respawned"}};
   }
