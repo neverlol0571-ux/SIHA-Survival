@@ -1,0 +1,69 @@
+# SIHA Survival — server configuration and MRS mod platform
+
+## Server creation and ownership
+
+A server is an independently configured world instance owned by an authenticated account. Creation must use a trusted HTTPS endpoint, verify the caller's account and owner-creation credential on the server, validate the complete configuration, and create the lobby atomically. The 24-character MineReal_Studio owner credential is a one-time bootstrap secret: generated only when the secure endpoint and verifier storage are ready, displayed once, hashed server-side with a modern password-hashing algorithm, never embedded in the client, never logged, and never returned by later reads. It is not the same thing as an optional player join password.
+
+## World dimensions
+
+The map is a square grid of sectors with independently selected X/Z dimensions from 3×3 through 12×12. A sector is a stable streaming and persistence unit. The world seed and generation version are immutable after world creation unless a mod or owner-triggered map wipe explicitly replaces the world. The engine must stream sectors rather than instantiate the entire 12×12 world at once. Each sector has stable IDs so players, structures, resources, monuments and modded POIs survive save/load.
+
+## Configuration groups
+
+The canonical typed contract is `src/game/server-config.ts`. Settings include:
+
+- Identity and discovery: server name, description, public/unlisted/private visibility, capacity.
+- World: sector dimensions, seed, procedural generation, biome/resource density, monuments.
+- Economy: separate 1–100× values for gathered resources, components, scrap, recycler output, crafting/building costs and respawn cadence.
+- Survival: hunger, thirst, temperature, day/night length, damage and regeneration.
+- Combat: PvP modes, safe-zone policy, NPCs, animals, fall damage, friendly fire, raid damage.
+- Building: decay, upkeep, stability, repair costs, privilege radius.
+- Teams: team capacity, team markers and friendly-fire policy.
+- Progression: death inventory, blueprints, research and experience.
+- Operations: wipe policy and 1–120 day interval, UTC wipe hour, restart schedule, backup cadence and save interval.
+- Access: optional player password, new-player admission, spectators and whitelist.
+- Mods: enable/disable, allowlist, client package requirement and permission to override world/rules.
+
+All numeric settings have server-side bounds. A client UI may preview settings but the authoritative host validates them again. A configuration update is versioned, audited and applied at a safe simulation boundary. Settings that would invalidate existing world data require an explicit owner confirmation and may require a wipe.
+
+## Wipe semantics
+
+The wipe interval is 1–120 days. Wipe mode is independently selected: map and player progress, map only, player progress only, or never. Wipes use a persisted UTC schedule, announce in advance, create a pre-wipe backup, acquire a per-server lock, and record a unique wipe generation ID so restarts cannot execute the same wipe twice. Mod-owned persistent data declares whether it resets with map or player wipes.
+
+## MRS mod package
+
+`.MRS` is the MineReal_Studio mod package format. It is a versioned archive containing:
+- `manifest.json`: package ID, semantic version, author, game API compatibility, entrypoint, requested permissions and declared contributions.
+- `scripts/`: sandboxed WebAssembly modules or the approved SIHA mod instruction format; no arbitrary native executable or unrestricted host filesystem/network access.
+- `maps/`: custom map definitions, terrain/biome data and sector metadata.
+- `poi/`: monuments, named locations, loot-zone definitions and spawn metadata.
+- `rules/`: declared economy, survival, combat, crafting, building, progression and server rule overrides.
+- `assets/`: models, textures, audio, localization and UI resources.
+- `client/manifest.json` (optional): client-side presentation package and required client mod version.
+
+The server validates archive size, path traversal, file hashes, manifest schema, game API compatibility, signatures, dependencies and permissions before activation. Mods run in a deterministic, resource-limited sandbox. No mod can access server secrets, owner passwords, Supabase service keys, arbitrary files or unrestricted network sockets.
+
+## Full-server mod authority
+
+A server mod can transform the whole server, not merely add items. With owner approval and explicit manifest permissions it can:
+- replace world generation and provide custom maps/sectors;
+- add, remove or replace monuments and other points of interest;
+- override economy multipliers and all reward/cost tables;
+- add mechanics, entities, items, crafting/research recipes and events;
+- change survival, combat, building, raid, progression and wipe rules;
+- define server-specific modes, spawn logic and win/lose conditions;
+- provide matching client assets and UI extensions.
+
+The server remains authoritative. A mod's rule overrides become the effective configuration layer; owner settings are the base layer, mod overrides are applied in declared priority order, and the final resolved configuration is sent to clients as read-only metadata. Conflicting mods are rejected unless the owner explicitly resolves the conflict. A mod cannot bypass authentication, access control, anti-cheat validation, persistence integrity or platform safety limits.
+
+## Mod lifecycle and multiplayer compatibility
+
+Install, update, enable, disable and remove operations are owner-only. Each change creates a server revision and requires a restart or controlled world migration. The host checks whether connected clients have required client packages and exact compatible versions before allowing them to join. Server-only mods need no client package. Modded servers are clearly marked **MODDED**; unmodified servers are **VANILLA**. Saves record the active mod IDs, versions, content hashes, API version and resolved ruleset hash. A save cannot be loaded with a different incompatible mod set.
+
+## Branding
+
+The main menu and server browser display: **SIHA Survival — проект принадлежит MineReal_Studio**. The brand is a studio attribution, not a claim that the project is an official Rust product. SIHA's implementation, maps, assets and mod APIs remain original.
+
+## Implementation boundary
+
+The typed configuration and manifest validators are foundational contracts, not a completed server browser, archive loader, sandbox runtime, custom-map renderer or full wipe scheduler. Those systems are implemented in later stages. No server mod is executed merely because a client uploaded an archive.
