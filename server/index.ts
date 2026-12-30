@@ -640,28 +640,19 @@ const webSocketServer = new WebSocketServer({
 httpServer.on("upgrade", (request: IncomingMessage, socket, head) => {
   const url = new URL(request.url ?? "/", "http://localhost");
   if (url.pathname !== "/ws") {
-    socket.write("HTTP/1.1 404 Not Found\r
-Connection: close\r
-\r
-");
+    socket.write("HTTP/1.1 404 Not Found\\r\\nConnection: close\\r\\n\\r\\n");
     socket.destroy();
     return;
   }
   const origin = request.headers.origin;
   if (origin && !allowedOrigins.has(origin)) {
-    socket.write("HTTP/1.1 403 Forbidden\r
-Connection: close\r
-\r
-");
+    socket.write("HTTP/1.1 403 Forbidden\\r\\nConnection: close\\r\\n\\r\\n");
     socket.destroy();
     return;
   }
   const requestedProtocols = (request.headers["sec-websocket-protocol"] ?? "").split(",").map(value => value.trim());
   if (!requestedProtocols.includes("siha.v1")) {
-    socket.write("HTTP/1.1 400 Bad Request\r
-Connection: close\r
-\r
-");
+    socket.write("HTTP/1.1 400 Bad Request\\r\\nConnection: close\\r\\n\\r\\n");
     socket.destroy();
     return;
   }
