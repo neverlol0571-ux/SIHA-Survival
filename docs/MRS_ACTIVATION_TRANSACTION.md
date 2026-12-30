@@ -22,7 +22,7 @@ Removed package directories are retained in quarantine with a name tied to the p
 ## Not yet implemented
 
 - Functional capability-checked host imports for world read, command submission, events and namespaced storage. Current imports remain fail-closed stubs.
-- Live tick dispatch integration: pass guest output through `mrs-command-gateway.ts`, stage complete per-mod batches, apply with `mrs-simulation-adapter.ts`, persist before broadcast, and discard all commands from a failed mod tick.
+- Wire `mrs-tick-bridge.ts` into the live session mutation queue and broadcast only after its persistence callback succeeds.
 - OS-level worker sandbox profile and Wasmtime StoreLimits/table limits.
 - A bounded migration execution engine that verifies declared migration files and runs them in isolation.
 - The simulation tick-boundary activation callback wired to live game sessions and the `dispatchTick` results wired to the authoritative tick transaction.
