@@ -92,6 +92,9 @@ export async function createMRSBackup(input: {
     await meta.writeFile(metadata);
     await meta.sync();
     await meta.close();
+    await chmod(documentPath, 0o400);
+    await chmod(metadataPath, 0o400);
+    await chmod(temporaryDirectory, 0o500);
     await rename(temporaryDirectory, finalDirectory);
   } catch (error) {
     await handle?.close().catch(() => undefined);
