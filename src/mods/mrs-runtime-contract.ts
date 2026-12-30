@@ -132,6 +132,16 @@ const isString = (value: unknown, max = 256): value is string =>
 const isHash = (value: unknown): value is MRSHash =>
   typeof value === "string" && /^sha256:[a-f0-9]{64}$/.test(value);
 
+const isSemVer = (value: unknown): value is string =>
+  typeof value === "string" && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(value);
+
+const isSafePackagePath = (value: unknown): value is string => {
+  if (!isString(value, 256) || value.includes("\\\\") || value.includes("\0")) return false;
+  if (value.startsWith("/") || /^[a-zA-Z]:/.test(value)) return false;
+  const parts = value.split("/");
+  return parts.every(part => part.length > 0 && part !== "." && part !== "..");
+};
+
 const CAPABILITIES = new Set<MRSCapability>([
   "world.read", "world.generate", "world.replace", "poi.register", "poi.replace",
   "rules.read", "rules.override.economy", "rules.override.survival",
@@ -145,23 +155,31 @@ const CAPABILITIES = new Set<MRSCapability>([
 export function validateMRSDescriptor(input: unknown): input is MRSModDescriptor {
   if (!isRecord(input) || input.format !== "MRS" || input.formatVersion !== 2) return false;
   if (!isString(input.id, 64) || !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(input.id)) return false;
-  for (const key of ["name", "version", "author", "description", "gameApi", "entrypoint"] as const) {
+  for (const key of ["name", "author", "description", "gameApi"] as const) {
     if (!isString(input[key], key === "description" ? 2000 : 256)) return false;
   }
+  if (!isSemVer(input.version) || !isSafePackagePath(input.entrypoint)) return false;
   if (input.runtime !== "wasm32-wasi" || !isHash(input.contentHash)) return false;
   if (!isRecord(input.signature) || input.signature.algorithm !== "ed25519" ||
-      !isString(input.signature.keyId, 128) || !isString(input.signature.value, 512)) return false;
+      !isString(input.signature.keyId, 128) || typeof input.signature.value !== "string" ||
+      !/^[A-Za-z0-9+/=_-]{80,100}$/.test(input.signature.value)) return false;
   if (!Array.isArray(input.requestedCapabilities) ||
       input.requestedCapabilities.some(x => typeof x !== "string" || !CAPABILITIES.has(x as MRSCapability))) return false;
   if (!Array.isArray(input.dependencies) || input.dependencies.length > 128 ||
-      input.dependencies.some(d => !isRecord(d) || !isString(d.id, 64) || !isString(d.versionRange, 128) || (d.optional !== undefined && typeof d.optional !== "boolean"))) return false;
-  if (!Array.isArray(input.conflicts) || input.conflicts.length > 128 || input.conflicts.some(x => !isString(x, 64))) return false;
-  if (!Array.isArray(input.loadAfter) || input.loadAfter.length > 128 || input.loadAfter.some(x => !isString(x, 64))) return false;
+      input.dependencies.some(d => !isRecord(d) || !isString(d.id, 64) || !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(d.id) ||
+        (!isSemVer(d.versionRange) && !/^\^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(d.versionRange)) ||
+        (d.optional !== undefined && typeof d.optional !== "boolean")) ||
+      new Set(input.dependencies.map(d => (d as Record<string, unknown>).id)).size !== input.dependencies.length) return false;
+  if (!Array.isArray(input.conflicts) || input.conflicts.length > 128 || input.conflicts.some(x => !isString(x, 64) || !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(x)) ||
+      new Set(input.conflicts).size !== input.conflicts.length) return false;
+  if (!Array.isArray(input.loadAfter) || input.loadAfter.length > 128 || input.loadAfter.some(x => !isString(x, 64) || !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(x)) ||
+      new Set(input.loadAfter).size !== input.loadAfter.length) return false;
   if (!Number.isSafeInteger(input.loadPriority) || (input.loadPriority as number) < -1000 || (input.loadPriority as number) > 1000) return false;
   if (!isRecord(input.server) || typeof input.server.required !== "boolean" || !isString(input.server.minimumVersion, 64) ||
       (input.server.maximumVersion !== undefined && !isString(input.server.maximumVersion, 64))) return false;
   if (!isRecord(input.client) || typeof input.client.required !== "boolean" || typeof input.client.exactVersion !== "boolean" ||
-      (input.client.packagePath !== undefined && !isString(input.client.packagePath, 256))) return false;
+      (input.client.packagePath !== undefined && !isSafePackagePath(input.client.packagePath)) ||
+      (input.client.required && input.client.packagePath === undefined)) return false;
   if (!isRecord(input.world) || !["providesCustomGenerator", "providesCustomMap", "providesPoi"].every(k => typeof input.world[k] === "boolean") ||
       (input.world.migrationId !== undefined && !isString(input.world.migrationId, 128))) return false;
   if (!Array.isArray(input.overrides) || input.overrides.length > 512) return false;
@@ -171,7 +189,7 @@ export function validateMRSDescriptor(input: unknown): input is MRSModDescriptor
 }
 
 const versionParts = (version: string): number[] =>
-  /^\\d+\\.\\d+\\.\\d+$/.test(version) ? version.split(".").map(Number) : [];
+  /^\d+\.\d+\.\d+$/.test(version) ? version.split(".").map(Number) : [];
 
 /** Intentionally supports only exact versions and simple ^major.minor.patch ranges. */
 export function satisfiesMRSVersion(version: string, range: string): boolean {
