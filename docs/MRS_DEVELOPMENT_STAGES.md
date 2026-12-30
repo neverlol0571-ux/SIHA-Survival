@@ -49,12 +49,14 @@ The six MRS stages are planned as substantial engineering milestones and are dev
 
 ## Stage 6 — Compatibility and persistence
 
-**Status: dependency resolution and migration gates exist; full lifecycle pending.**
+**Status: dependency resolution and migration gates exist; join-time server enforcement implemented; package delivery and client installation pending.**
 
 - Dependency ordering, version ranges, conflicts and client package compatibility.
 - Save schema migrations and rollback.
 - Server/client package hash synchronization and modded/vanilla identity.
-- Still required: migration executor, client package delivery, join-time compatibility enforcement, multi-instance locks and integrated upgrade/downgrade recovery tests.
+- Added: server loads the last activated MRS package set from durable state, derives a deterministic client-required manifest, includes its fingerprint and required package hashes in world snapshots, and rejects joins with missing, unexpected or mismatched client package reports. Vanilla sessions continue to accept an empty package report.
+- Added: the current browser client explicitly reports an empty MRS package set, so it fails closed rather than silently joining a world that requires unavailable client mods.
+- Still required: migration executor, signed client package delivery and installation, client-side package verification/runtime, multi-instance locks and integrated upgrade/downgrade recovery tests.
 
 ## Readiness rule
 
