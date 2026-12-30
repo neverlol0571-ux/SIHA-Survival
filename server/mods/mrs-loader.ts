@@ -354,3 +354,41 @@ export async function installAndCommitMRSArchive(input: {
     throw error;
   }
 }
+
+/** Removes a package by first moving it to quarantine, then committing state. */
+export async function removeAndCommitMRSArchive(input: {
+  packageId: string;
+  packageDirectory: string;
+  options: MRSLoaderOptions;
+  actorIsOwner: boolean;
+  currentState: MRSServerModState;
+  nowIso: string;
+  persistState: (next: MRSServerModState, expectedRevision: number) => Promise<boolean>;
+}): Promise<MRSServerModState> {
+  if (!input.actorIsOwner) fail("only the server owner may remove mods");
+  const plan = planMRSModChange(
+    input.currentState,
+    { kind: "remove", packageId: input.packageId },
+    input.actorIsOwner,
+    input.nowIso,
+  );
+  if (!plan.accepted || !plan.nextState) fail(plan.detail ?? plan.reason ?? "mod removal rejected");
+  const packagesRoot = path.resolve(input.options.storageRoot, "packages") + path.sep;
+  const target = path.resolve(input.packageDirectory);
+  if (!target.startsWith(packagesRoot)) fail("refusing to remove outside the MRS package store");
+  const info = await lstat(target);
+  if (!info.isDirectory() || info.isSymbolicLink()) fail("package path is not a real directory");
+  const quarantineRoot = path.resolve(input.options.storageRoot, "quarantine");
+  await ensurePrivateDirectory(quarantineRoot);
+  const tombstone = path.join(quarantineRoot, "removed-" + randomBytes(16).toString("hex"));
+  await rename(target, tombstone);
+  try {
+    const persisted = await input.persistState(plan.nextState, input.currentState.revision);
+    if (!persisted) fail("server mod state changed concurrently; package removal was rolled back");
+  } catch (error) {
+    await rename(tombstone, target);
+    throw error;
+  }
+  await rm(tombstone, { recursive: true, force: true });
+  return plan.nextState;
+}
