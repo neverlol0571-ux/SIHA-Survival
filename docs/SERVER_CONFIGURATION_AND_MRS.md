@@ -70,3 +70,10 @@ The typed configuration and manifest validators are foundational contracts, not 
 
 
 The six-stage implementation status is tracked in [`MRS_DEVELOPMENT_STAGES.md`](./MRS_DEVELOPMENT_STAGES.md). The detailed activation/backup transaction contract is in [`MRS_ACTIVATION_TRANSACTION.md`](./MRS_ACTIVATION_TRANSACTION.md).
+
+
+## Runtime wiring status (foundation milestone)
+
+Newly created lobby worlds now pass through `configFromLegacyLobby` and `createConfiguredSimulationWorld`, which validate the canonical configuration before constructing the simulation. The initial default is a 3×3 sector world (128 simulation cells per sector, 384×384 cells total). The existing lobby `resource_multiplier` is carried into the simulation as the resource gather multiplier, preserving compatibility with lobbies created before the full configuration schema.
+
+The configuration module also exposes bounded, tested rule helpers for gather/recycler output, PvP eligibility and player-capacity checks. These are policy primitives, not yet a complete server-owner control panel: full configuration persistence/API, runtime enforcement of every setting, recycler/component gameplay, sector streaming and scheduled wipe/restart workers remain outstanding. Existing saved worlds are loaded unchanged; this change does not resize or wipe them.
