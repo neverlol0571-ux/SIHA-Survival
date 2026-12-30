@@ -212,6 +212,57 @@ export async function activatePendingMRSSet(input: {
     if (!committed) throw new Error("MRS state revision changed during activation; activation cannot be committed.");
     return { state: nextState, activeRuntime, backup, migrated: worldChanged };
   } catch (originalError) {
+    // A database timeout can happen after the transaction committed. Never
+    // roll back runtime/world until the durable state has been reconciled.
+    let durableState: MRSServerModState;
+    try {
+      durableState = await input.store.loadState(input.lobbyId);
+    } catch (reconcileError) {
+      throw new MRSActivationRollbackError(
+        "MRS activation outcome is unknown because durable state could not be read. Do not retry or roll back automatically; stop this lobby and reconcile from the preserved backup.",
+        originalError,
+        reconcileError,
+        backup,
+      );
+    }
+
+    const durableFingerprint = durableState.activeSetFingerprint;
+    const committedDesiredSet =
+      durableState.revision === state.revision + 1 &&
+      durableState.pendingRestart === false &&
+      durableFingerprint === ("sha256:" + expectedFingerprint) &&
+      durableState.activeInstalled.length === resolution.result.ordered.length &&
+      durableState.activeInstalled.every((mod, index) =>
+        mod.descriptor.id === resolution.result!.ordered[index].descriptor.id &&
+        mod.archiveHash === resolution.result!.ordered[index].archiveHash);
+
+    if (committedDesiredSet) {
+      const confirmedRuntime = await input.runtime.getActive(input.lobbyId);
+      if (!confirmedRuntime || confirmedRuntime.fingerprint !== expectedFingerprint) {
+        throw new MRSActivationRollbackError(
+          "MRS state commit succeeded but the runtime does not match it. Stop this lobby and recover from the preserved backup.",
+          originalError,
+          new Error("Durable active set and runtime fingerprint differ."),
+          backup,
+        );
+      }
+      return {
+        state: durableState,
+        activeRuntime: confirmedRuntime,
+        backup,
+        migrated: worldChanged,
+      };
+    }
+
+    if (durableState.revision !== state.revision) {
+      throw new MRSActivationRollbackError(
+        "MRS state changed during activation and does not match the desired set. Automatic rollback is unsafe; stop this lobby and reconcile.",
+        originalError,
+        new Error("Unexpected durable MRS state revision " + durableState.revision),
+        backup,
+      );
+    }
+
     try {
       if (runtimeChanged) await input.runtime.restorePrevious(input.lobbyId, previousRuntime, state.activeInstalled, input.storageRoot, state.revision);
       if (worldChanged) await input.store.restoreWorld(input.lobbyId, oldWorld, oldWorld.revision + 1);
