@@ -211,7 +211,8 @@ fn handle(req:WorkerRequest,root:&Path,state:&mut WorkerState)->(WorkerResponse,
             _=>bail!("unknown worker operation")
         }
     })();
-    let stop=req.operation=="shutdown";
+    let fatal_guest_fault = req.operation=="dispatch" && result.is_err();
+    let stop=req.operation=="shutdown" || fatal_guest_fault;
     (reply(id,result),stop)
 }
 fn write_frame(out:&mut impl Write,r:&WorkerResponse)->Result<()>{
