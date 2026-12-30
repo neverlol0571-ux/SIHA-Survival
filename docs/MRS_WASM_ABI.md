@@ -46,7 +46,7 @@ The only import module is mrs_host_v1. Imports have fixed signatures:
 | storage_get | (i32 keyPtr, i32 keyLen, i32 outPtr, i32 outCap) -> i32 | storage.namespace |
 | storage_set | (i32 keyPtr, i32 keyLen, i32 valuePtr, i32 valueLen) -> i32 | storage.namespace |
 
-Unknown import modules, import names, kinds or function signatures reject the module before instantiation. WASI imports are not permitted. No host import exposes networking, arbitrary file access, environment variables, system time, random numbers or process control.
+Unknown import modules, import names, kinds or function signatures reject the module before instantiation. The current validator also rejects duplicate import names, caps import/export counts at 64, requires exactly one exported memory, and rejects additional exported objects. WASI imports are not permitted. No host import exposes networking, arbitrary file access, environment variables, system time, random numbers or process control.
 
 ## Determinism rules
 
