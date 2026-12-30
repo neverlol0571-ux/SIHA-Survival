@@ -15,7 +15,7 @@ function isInstalledMod(value: unknown): value is MRSInstalledMod {
   return grant.modId === item.descriptor.id && Array.isArray(grant.capabilities) &&
     grant.capabilities.every(capability => item.descriptor.requestedCapabilities.includes(capability as never)) &&
     typeof grant.approvedAt === "string" && Number.isFinite(Date.parse(grant.approvedAt)) &&
-    typeof grant.approvedBy === "string" && grant.approvedBy.length <= 128;
+    typeof grant.approvedBy === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(grant.approvedBy);
 }
 
 function canonical(value: unknown): string {
@@ -67,7 +67,7 @@ export async function loadMRSServerState(
       !Array.isArray(state.installed) || !state.installed.every(isInstalledMod) ||
       typeof state.pendingRestart !== "boolean" ||
       (state.activeSetFingerprint !== null && (typeof state.activeSetFingerprint !== "string" || !/^sha256:[a-f0-9]{64}$/.test(state.activeSetFingerprint))) ||
-      (state.lastChangedAt !== null && typeof state.lastChangedAt !== "string")) {
+      (state.lastChangedAt !== null && (typeof state.lastChangedAt !== "string" || !Number.isFinite(Date.parse(state.lastChangedAt))))) {
     throw new Error("Persisted MRS state failed structural validation.");
   }
   // Backward-compatible hydration: older state rows predate activeInstalled.
