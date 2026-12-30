@@ -67,3 +67,6 @@ The main menu and server browser display: **SIHA Survival — проект пр�
 ## Implementation boundary
 
 The typed configuration and manifest validators are foundational contracts, not a completed server browser, archive loader, sandbox runtime, custom-map renderer or full wipe scheduler. Those systems are implemented in later stages. No server mod is executed merely because a client uploaded an archive.
+
+
+The six-stage implementation status is tracked in [`MRS_DEVELOPMENT_STAGES.md`](./MRS_DEVELOPMENT_STAGES.md). The detailed activation/backup transaction contract is in [`MRS_ACTIVATION_TRANSACTION.md`](./MRS_ACTIVATION_TRANSACTION.md).
