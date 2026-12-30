@@ -63,6 +63,10 @@ export function planMRSModChange(
     }
     installed.push(validatedCandidate);
     index = installed.length - 1;
+    migrationId = validatedCandidate.descriptor.world.migrationId;
+    requiresWorldMigration = validatedCandidate.descriptor.world.providesCustomGenerator ||
+      validatedCandidate.descriptor.world.providesCustomMap || validatedCandidate.descriptor.world.providesPoi ||
+      validatedCandidate.descriptor.overrides.length > 0;
   }
 
   if (operation.kind === "update") {
