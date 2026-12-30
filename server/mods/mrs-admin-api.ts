@@ -273,11 +273,14 @@ export async function handleMRSAdminRequest(
     });
   } catch (error) {
     if (uploadSlotHeld) activeMRSUploads -= 1;
-    const status = typeof error === "object" && error !== null && "statusCode" in error
-      ? Number((error as { statusCode: number }).statusCode) : 400;
-    json(response, Number.isInteger(status) && status >= 400 && status < 600 ? status : 400, {
-      error: error instanceof Error ? error.message : "MRS operation failed.",
-    });
+    const explicitStatus = typeof error === "object" && error !== null && "statusCode" in error
+      ? Number((error as { statusCode: number }).statusCode) : null;
+    const status = explicitStatus ?? (error instanceof Error && error.message.startsWith("MRS:") ? 422 : 500);
+    const safeStatus = Number.isInteger(status) && status >= 400 && status < 600 ? status : 500;
+    const safeMessage = safeStatus < 500 && error instanceof Error
+      ? error.message
+      : "MRS operation failed due to a server-side error.";
+    json(response, safeStatus, { error: safeMessage });
   }
   return true;
 }
