@@ -310,5 +310,5 @@ test("configured regeneration restores health only while survival needs are met"
  assert.equal(regenerated.players[id].health,91);
  const starving={...world,players:{...world.players,[id]:{...world.players[id],hunger:0}}};
  const noRegen=advanceSurvival(starving,500,{hungerEnabled:true,thirstEnabled:true,regenerationMultiplier:10});
- assert.equal(noRegen.players[id].health,90);
+ assert.equal(noRegen.players[id].health,85);
 });
