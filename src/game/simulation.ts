@@ -29,7 +29,7 @@ export type PlayerState = {
   hungerTickRemainder: number; thirstTickRemainder: number; healthTickRemainder: number; healthRegenTickRemainder?: number;
   equipment: PlayerEquipment; experience: number; level: number;
 };
-export type ResourceNode = { id: string; kind: ResourceKind; x: number; z: number; remaining: number };
+export type ResourceNode = { id: string; kind: ResourceKind; x: number; z: number; remaining: number; respawnAtTick?: number };
 export type Structure = { id: string; kind: "shelter" | "campfire"; x: number; z: number; ownerId: string };
 export type StorageContainer = { id:string; kind:"wooden_chest"; x:number; z:number; ownerId:string; inventory:PlayerInventory; capacity:number };
 export type WaterSource = { id:string; x:number; z:number; remaining:number; capacity:number };
@@ -141,6 +141,19 @@ export function advanceSurvival(world: SimulationWorld, serverTick: number, rule
   return {...world,tick:serverTick,revision:changed?world.revision+1:world.revision,players,droppedBags};
 }
 
+/** Restore depleted resource nodes using trusted server ticks. Base respawn is one hour at 1x. */
+export function advanceResourceRespawns(world:SimulationWorld,serverTick:number,gatherRespawnMultiplier=1):SimulationWorld {
+  if(!Number.isSafeInteger(serverTick)||serverTick<=world.tick||!Number.isInteger(gatherRespawnMultiplier)||gatherRespawnMultiplier<1||gatherRespawnMultiplier>100)return world;
+  let resources=world.resources,changed=false;
+  for(const [cell,node] of Object.entries(world.resources)){
+    if(node.remaining!==0||!Number.isSafeInteger(node.respawnAtTick)||serverTick<(node.respawnAtTick as number))continue;
+    if(!changed)resources={...resources};
+    resources[cell]={...node,remaining:node.kind==="wood"?3:2,respawnAtTick:undefined};
+    changed=true;
+  }
+  return changed?{...world,tick:Math.max(world.tick,serverTick),revision:world.revision+1,resources}:world;
+}
+
 export function applyPlayerAction(world:SimulationWorld,playerId:string,action:PlayerAction,serverTick:number):{world:SimulationWorld;result:ActionResult}{
   const player=world.players[playerId];
   if(!player)return{world,result:{accepted:false,code:"PLAYER_NOT_FOUND",revision:world.revision}};
@@ -167,7 +180,7 @@ export function applyPlayerAction(world:SimulationWorld,playerId:string,action:P
   }else if(action.type==="harvest"){
     const cell=key(player.position.x,player.position.z),node=world.resources[cell];
     if(!node||node.remaining<=0)return{world,result:{accepted:false,code:"NO_RESOURCE",revision:world.revision}};
-    resources={...resources,[cell]:{...node,remaining:node.remaining-1}};
+    const remaining=node.remaining-1;const respawnAtTick=remaining===0?serverTick+Math.max(1,Math.floor(36_000/Math.max(1,Math.min(100,world.gatherRespawnMultiplier??1)))):node.respawnAtTick;resources={...resources,[cell]:{...node,remaining,...(respawnAtTick===undefined?{}:{respawnAtTick})}};
     const toolBonus=node.kind==="wood"&&nextPlayer.equipment.stoneAxeDurability>0?2:(["stone","metal_fragments","scrap"].includes(node.kind)&&nextPlayer.equipment.stonePickaxeDurability>0?2:0);
     const amount=Math.min(99999-nextPlayer.inventory[node.kind],world.resourceMultiplier+toolBonus);
     if(amount<=0)return{world,result:{accepted:false,code:"INVENTORY_LIMIT",revision:world.revision}};
