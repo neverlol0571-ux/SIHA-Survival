@@ -116,10 +116,6 @@ export function planMRSModChange(
   const resolution = resolveMRSModSet(installed);
   if (!resolution.result) return fail("activation-invalid",
     resolution.errors.map(error => `${error.code}: ${error.modId} ${error.detail}`).join(" "));
-  if (requiresWorldMigration && !migrationId) {
-    return fail("migration-required", "This change affects world content or rules and needs an explicit, validated migration or a fresh world.");
-  }
-
   const nextState: MRSServerModState = {
     ...current,
     revision: current.revision + 1,
