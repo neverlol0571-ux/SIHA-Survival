@@ -7,7 +7,7 @@ import { handleMRSAdminRequest } from "./mods/mrs-admin-api.js";
 import { loadMRSServerState } from "./mods/mrs-persistence.js";
 import { checkMRSClientCompatibility, createMRSClientRequirements } from "./mods/mrs-client-compatibility.js";
 import type { MRSInstalledMod } from "../src/mods/mrs-runtime-contract";
-import { configFromLegacyLobby, createConfiguredSimulationWorld, validateServerConfig, type ServerConfig } from "../src/game/server-config";
+import { configFromLegacyLobby, createConfiguredSimulationWorld, getWorldClock, validateServerConfig, type ServerConfig } from "../src/game/server-config";
 import {
   createEnvelope,
   isProtocolEnvelope,
@@ -266,6 +266,7 @@ function snapshotFor(session: Session, currentPlayerId: string): Record<string, 
     world_id: world.worldId,
     lobby_id: session.lobbyId,
     server_config: session.config,
+    world_time: getWorldClock(world.tick, session.config),
     current_player_id: currentPlayerId,
     seed: world.seed,
     tick: world.tick,
