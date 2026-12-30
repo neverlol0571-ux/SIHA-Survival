@@ -220,7 +220,7 @@ async function loadOrCreateSession(lobbyId: string): Promise<Session> {
       if (!isRecord(data) || !isSimulationWorld(data.world_data, lobbyId)) {
         throw new Error("The saved world snapshot is invalid.");
       }
-      world = { ...hydrateWorldSnapshot(data.world_data), resourceMultiplier: serverConfig.economy.resourceMultiplier, gatherRespawnMultiplier: serverConfig.economy.gatherRespawnMultiplier };
+      world = { ...hydrateWorldSnapshot(data.world_data), resourceMultiplier: serverConfig.economy.resourceMultiplier, gatherRespawnMultiplier: serverConfig.economy.gatherRespawnMultiplier, scrapMultiplier: serverConfig.economy.scrapMultiplier };
       if (Number(data.revision) !== world.revision) {
         throw new Error("The saved world revision does not match its snapshot.");
       }
