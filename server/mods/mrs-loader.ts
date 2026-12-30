@@ -10,7 +10,7 @@ import { planMRSModChange, type MRSServerModState, type MRSModOperation } from "
 const EOCD = 0x06054b50;
 const CENTRAL = 0x02014b50;
 const LOCAL = 0x04034b50;
-const utf8 = new TextDecoder("utf-8", { fatal: true });
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 export type MRSVerifiedFile = { path: string; bytes: Buffer };
 export type MRSVerifiedArchive = {
@@ -42,7 +42,7 @@ function crc32(bytes: Buffer): number {
 }
 
 function safePath(raw: string): string {
-  if (!raw || raw.length > MRS_ARCHIVE_LIMITS.maxPathLength || raw.includes("\0")) fail("invalid package path");
+  if (!raw || raw.length > MRS_ARCHIVE_LIMITS.maxPathLength || raw.includes("\0") || raw.includes("\uFEFF")) fail("invalid package path");
   const value = raw.replace(/\\/g, "/");
   if (value.startsWith("/") || /^[a-zA-Z]:/.test(value) || value.startsWith("//")) fail("absolute package path");
   const parts = value.split("/");
