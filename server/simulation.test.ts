@@ -274,3 +274,12 @@ test("new lobbies use validated configured sector dimensions and legacy resource
  const invalid={...config,map:{...config.map,sectorsZ:13}};
  assert.throws(()=>createConfiguredSimulationWorld("invalid",1234,invalid));
 });
+
+
+test("server configuration rejects player limits outside database capacity",async()=>{
+ const {DEFAULT_SERVER_CONFIG,validateServerConfig}=await import("../src/game/server-config");
+ assert.equal(validateServerConfig({...DEFAULT_SERVER_CONFIG,maxPlayers:2}),true);
+ assert.equal(validateServerConfig({...DEFAULT_SERVER_CONFIG,maxPlayers:32}),true);
+ assert.equal(validateServerConfig({...DEFAULT_SERVER_CONFIG,maxPlayers:1}),false);
+ assert.equal(validateServerConfig({...DEFAULT_SERVER_CONFIG,maxPlayers:33}),false);
+});
