@@ -186,23 +186,38 @@ export function applyPlayerAction(world:SimulationWorld,playerId:string,action:P
     const remaining=node.remaining-1;const respawnAtTick=remaining===0?serverTick+Math.max(1,Math.floor(36_000/Math.max(1,Math.min(100,world.gatherRespawnMultiplier??1)))):node.respawnAtTick;resources={...resources,[cell]:{...node,remaining,...(respawnAtTick===undefined?{}:{respawnAtTick})}};
     const toolBonus=node.kind==="wood"&&nextPlayer.equipment.stoneAxeDurability>0?2:(["stone","metal_fragments","scrap"].includes(node.kind)&&nextPlayer.equipment.stonePickaxeDurability>0?2:0);
     const gatherBase=node.kind==="scrap"?(world.scrapMultiplier??world.resourceMultiplier):world.resourceMultiplier;const amount=Math.min(99999-nextPlayer.inventory[node.kind],gatherBase+toolBonus);
-    if(amount<=0)return{world,result:{accepted:false,code:"INVENTORY_LIMIT",revision:world.revision}};
+    const componentItem=node.kind==="scrap"?COMPONENT_ITEMS[Math.floor(random01(world.seed,node.x+17,node.z+31)*COMPONENT_ITEMS.length)]:null;
+    const componentAmount=componentItem?Math.min(99999-nextPlayer.inventory[componentItem],world.componentMultiplier??1):0;
+    if(amount<=0||(componentItem&&componentAmount<=0))return{world,result:{accepted:false,code:"INVENTORY_LIMIT",revision:world.revision}};
     nextPlayer.inventory[node.kind]+=amount;
+    if(componentItem)nextPlayer.inventory[componentItem]+=componentAmount;
     if(node.kind==="wood"&&nextPlayer.equipment.stoneAxeDurability>0)nextPlayer.equipment.stoneAxeDurability--;
     if(["stone","metal_fragments","scrap"].includes(node.kind)&&nextPlayer.equipment.stonePickaxeDurability>0)nextPlayer.equipment.stonePickaxeDurability--;
     Object.assign(nextPlayer,addExperience(nextPlayer,5));event="resource.harvested";
   }else if(action.type==="eat_berries"){
     if(player.inventory.berries<1)return{world,result:{accepted:false,code:"INSUFFICIENT_RESOURCES",revision:world.revision}};
     nextPlayer.inventory.berries--;nextPlayer.hunger=Math.min(100,player.hunger+20);nextPlayer.thirst=Math.min(100,player.thirst+8);event="player.ate";
-  }else if(action.type==="build_shelter"||action.type==="build_campfire"||action.type==="build_chest"){
-    const cell=key(player.position.x,player.position.z),kind=action.type==="build_shelter"?"shelter":action.type==="build_campfire"?"campfire":"chest";
-    const wood=kind==="shelter"?8:kind==="campfire"?5:12,stone=kind==="shelter"?4:kind==="campfire"?2:4;
+  }else if(action.type==="build_shelter"||action.type==="build_campfire"||action.type==="build_chest"||action.type==="build_recycler"){
+    const cell=key(player.position.x,player.position.z),kind=action.type==="build_shelter"?"shelter":action.type==="build_campfire"?"campfire":action.type==="build_chest"?"chest":"recycler";
+    const wood=kind==="shelter"?8:kind==="campfire"?5:kind==="chest"?12:20;
+    const stone=kind==="shelter"?4:kind==="campfire"?2:kind==="chest"?4:0;
+    const metal=kind==="recycler"?15:0;
     if(structures[cell]||storageContainers[cell])return{world,result:{accepted:false,code:"OCCUPIED",revision:world.revision}};
-    if(player.inventory.wood<wood||player.inventory.stone<stone)return{world,result:{accepted:false,code:"INSUFFICIENT_RESOURCES",revision:world.revision}};
-    nextPlayer.inventory.wood-=wood;nextPlayer.inventory.stone-=stone;if(kind==="shelter")nextPlayer.shelters++;
+    if(player.inventory.wood<wood||player.inventory.stone<stone||player.inventory.metal_fragments<metal)return{world,result:{accepted:false,code:"INSUFFICIENT_RESOURCES",revision:world.revision}};
+    nextPlayer.inventory.wood-=wood;nextPlayer.inventory.stone-=stone;nextPlayer.inventory.metal_fragments-=metal;if(kind==="shelter")nextPlayer.shelters++;
     if(kind==="chest")storageContainers={...storageContainers,[cell]:{id:"chest-"+cell,kind:"wooden_chest",x:player.position.x,z:player.position.z,ownerId:playerId,inventory:emptyInventory(),capacity:300}};
     else structures={...structures,[cell]:{id:kind+"-"+cell,kind,x:player.position.x,z:player.position.z,ownerId:playerId}};
-    Object.assign(nextPlayer,addExperience(nextPlayer,20));event=kind==="shelter"?"structure.built":kind==="campfire"?"structure.campfire_built":"storage.chest_built";
+    Object.assign(nextPlayer,addExperience(nextPlayer,20));event=kind==="shelter"?"structure.built":kind==="campfire"?"structure.campfire_built":kind==="chest"?"storage.chest_built":"structure.recycler_built";
+  }else if(action.type==="recycle_item"){
+    if(!COMPONENT_ITEMS.includes(action.item)||!Number.isSafeInteger(action.amount)||action.amount<1||action.amount>99999)return{world,result:{accepted:false,code:"INVALID_ACTION",revision:world.revision}};
+    const cell=key(player.position.x,player.position.z),machine=structures[cell];
+    if(!machine||machine.kind!=="recycler"||machine.ownerId!==playerId)return{world,result:{accepted:false,code:"NO_CONTAINER",revision:world.revision}};
+    if(nextPlayer.inventory[action.item]<action.amount)return{world,result:{accepted:false,code:"INSUFFICIENT_RESOURCES",revision:world.revision}};
+    const yields:Record<ComponentItem,{scrap:number;metal_fragments:number;fiber:number}>={gears:{scrap:2,metal_fragments:2,fiber:0},metal_pipes:{scrap:1,metal_fragments:3,fiber:0},sewing_kits:{scrap:1,metal_fragments:0,fiber:2},rope:{scrap:0,metal_fragments:0,fiber:3},tech_trash:{scrap:5,metal_fragments:5,fiber:0}};
+    const recipe=yields[action.item],rate=world.recyclerMultiplier??1;
+    const scrapOut=recipe.scrap*action.amount*rate,metalOut=recipe.metal_fragments*action.amount*rate,fiberOut=recipe.fiber*action.amount*rate;
+    if(nextPlayer.inventory.scrap+scrapOut>99999||nextPlayer.inventory.metal_fragments+metalOut>99999||nextPlayer.inventory.fiber+fiberOut>99999)return{world,result:{accepted:false,code:"INVENTORY_LIMIT",revision:world.revision}};
+    nextPlayer.inventory[action.item]-=action.amount;nextPlayer.inventory.scrap+=scrapOut;nextPlayer.inventory.metal_fragments+=metalOut;nextPlayer.inventory.fiber+=fiberOut;event="recycler.items_processed";
   }else if(action.type==="loot_bag"){
     const bag=Object.values(droppedBags).find(item=>item.x===player.position.x&&item.z===player.position.z);
     if(!bag)return{world,result:{accepted:false,code:"NO_DROPPED_BAG",revision:world.revision}};
