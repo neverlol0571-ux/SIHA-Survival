@@ -127,7 +127,6 @@ export class GameConnection {
     this.heartbeatTimer = setInterval(() => {
       if (this.state !== "connected") return;
       if (Date.now() - this.lastHeartbeatAt > interval * 2.5) {
-        this.setState("disconnected", "Игровой сервер перестал отвечать. Соединение закрыто; можно запросить переподключение.");
         this.socket?.close(4000, "Heartbeat timeout");
         return;
       }
