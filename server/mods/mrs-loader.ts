@@ -372,7 +372,9 @@ export async function installAndCommitMRSArchive(input: {
     if (!persisted) fail("server mod state changed concurrently; retry against the latest revision");
     return { result, state: plan.nextState };
   } catch (error) {
-    await rm(result.packageDirectory, { recursive: true, force: true });
+    // Keep the immutable package directory on ambiguous persistence failures.
+    // The database may have committed even if the network response was lost;
+    // a later reconciliation pass can safely garbage-collect unreferenced packages.
     throw error;
   }
 }
