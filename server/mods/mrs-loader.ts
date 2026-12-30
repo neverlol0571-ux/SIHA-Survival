@@ -117,7 +117,7 @@ function parseZip(archive: Buffer): MRSVerifiedFile[] {
     const fileType = unixMode & 0xf000;
     if (hostSystem === 3 && fileType !== 0 && fileType !== 0x8000 && fileType !== 0x4000) fail("special files and links are forbidden");
     if (hostSystem === 3 && fileType === 0xa000) fail("symbolic links are forbidden");
-    if (isDirectory && (compressed !== 0 || expanded !== 0 || crc !== 0)) fail("directory entry contains data");
+    if (isDirectory && (compressed !== 0 || expanded !== 0 || crc !== 0 || method !== 0)) fail("directory entry must be an empty STORE entry");
     if (hostSystem === 3 && fileType === 0x4000 && !isDirectory) fail("directory metadata must use a directory path");
     if (hostSystem === 3 && fileType === 0x8000 && isDirectory) fail("file metadata cannot use a directory path");
     records.push({ name, kind: isDirectory ? "directory" : "file", compressed, expanded, crc, method, flags, localOffset });
