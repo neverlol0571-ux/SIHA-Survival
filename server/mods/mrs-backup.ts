@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, open, readFile, rename, lstat } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, rename, lstat, rm } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 import type { MRSServerModState } from "../../src/mods/mrs-server-state.js";
 import type { SimulationWorld } from "../../src/game/simulation.js";
@@ -28,7 +29,7 @@ async function ensurePrivateDirectory(directory: string): Promise<void> {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const info = await lstat(directory);
   if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("MRS backup path must be a real directory.");
-  await import("node:fs/promises").then(fs => fs.chmod(directory, 0o700));
+  await chmod(directory, 0o700);
 }
 
 function validateDocument(value: unknown, lobbyId: string): value is MRSBackupDocument {
@@ -72,7 +73,7 @@ export async function createMRSBackup(input: {
   const bytes = Buffer.from(JSON.stringify(document), "utf8");
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   const documentPath = path.join(temporaryDirectory, "backup.json");
-  let handle;
+  let handle: FileHandle | undefined;
   try {
     handle = await open(documentPath, "wx", 0o600);
     await handle.writeFile(bytes);
@@ -94,8 +95,7 @@ export async function createMRSBackup(input: {
     await rename(temporaryDirectory, finalDirectory);
   } catch (error) {
     await handle?.close().catch(() => undefined);
-    const fs = await import("node:fs/promises");
-    await fs.rm(temporaryDirectory, { recursive: true, force: true });
+    await rm(temporaryDirectory, { recursive: true, force: true });
     throw error;
   }
   return {
@@ -116,6 +116,10 @@ export async function readMRSBackup(
   if (!directoryInfo.isDirectory() || directoryInfo.isSymbolicLink()) throw new Error("MRS backup directory is not trusted.");
   const manifestPath = path.join(resolved, "manifest.json");
   const documentPath = path.join(resolved, "backup.json");
+  const [manifestInfo, documentInfo] = await Promise.all([lstat(manifestPath), lstat(documentPath)]);
+  if (!manifestInfo.isFile() || manifestInfo.isSymbolicLink() || !documentInfo.isFile() || documentInfo.isSymbolicLink() || documentInfo.size > 256 * 1024 * 1024 || manifestInfo.size > 4096) {
+    throw new Error("MRS backup files are not regular files or exceed recovery limits.");
+  }
   const [manifestBytes, documentBytes] = await Promise.all([readFile(manifestPath), readFile(documentPath)]);
   let manifest: unknown;
   let parsed: unknown;
