@@ -268,6 +268,14 @@ export class MRSWorkerSupervisor {
     return worker;
   }
 
+  async stopVersion(serverId: string, modId: string, moduleSha256: string): Promise<void> {
+    const key = serverId + "/" + modId + "/" + moduleSha256;
+    const worker = this.workers.get(key);
+    if (!worker) return;
+    this.workers.delete(key);
+    await worker.shutdown();
+  }
+
   async stop(serverId: string, modId: string): Promise<void> {
     const prefix = serverId + "/" + modId + "/";
     const entries = [...this.workers.entries()].filter(([key]) => key.startsWith(prefix));
