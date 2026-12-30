@@ -1,0 +1,17 @@
+[package]
+name = "mrs-wasm-host"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+
+[dependencies]
+anyhow = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+wasmtime = { version = "=51.0.2", default-features = false, features = ["cranelift", "runtime", "std"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
