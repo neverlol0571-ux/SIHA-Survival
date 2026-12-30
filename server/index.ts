@@ -124,6 +124,7 @@ function isPlayerAction(value: unknown): value is PlayerAction {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const action = value as Record<string, unknown>;
   if (["harvest","eat_berries","build_shelter","build_campfire","build_chest","loot_bag","respawn","craft_stone_axe","craft_stone_pickaxe","craft_bandage","use_bandage","drink_water"].includes(action.type as string)) return true;
+  if ((action.type==="deposit_item"||action.type==="withdraw_item") && typeof action.item==="string" && ["wood","stone","berries","fiber","metal_fragments","scrap","bandages","water_bottle"].includes(action.item) && Number.isSafeInteger(action.amount) && Number(action.amount)>0 && Number(action.amount)<=99999) return true;
   if (action.type !== "move") return false;
   return Number.isInteger(action.dx) && Number.isInteger(action.dz)
     && [-1, 0, 1].includes(action.dx as number)
