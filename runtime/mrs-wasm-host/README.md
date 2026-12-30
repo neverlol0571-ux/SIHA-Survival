@@ -10,11 +10,11 @@ Requires Rust 1.97 or newer.
 cargo run --release -- validate /absolute/path/to/module.wasm
 ```
 
-The command compiles the module with Wasmtime and checks. It also disables memory64, multi-memory and relaxed SIMD, disables copy-on-write memory initialization to keep fuel accounting consistent across hosts, and caps the guest stack at 512 KiB:
+Before compiling, the validator configures Wasmtime to disable memory64, multi-memory and relaxed SIMD, disables copy-on-write memory initialization so fuel accounting is consistent across hosts, and caps the guest stack at 512 KiB. It then checks:
 - module size is within the 32 MiB intake limit;
 - imports are functions only, from mrs_host_v1, with exact ABI signatures;
 - exactly one exported linear memory has an explicit maximum no larger than 128 MiB;
-- extra exported objects are rejected.
+- extra exported objects are rejected;
 - required MRS ABI functions exist with exact signatures;
 - unknown exports/imports are rejected.
 
