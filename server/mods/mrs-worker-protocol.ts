@@ -8,10 +8,12 @@ export const MRS_WORKER_PROTOCOL = "mrs-worker-ipc-v1" as const;
 export const MRS_WORKER_MAX_FRAME_BYTES = 2 * 1024 * 1024;
 export const MRS_WORKER_HEADER_BYTES = 4;
 
+export type MRSWorkerOperation = "validate" | "prepare" | "dispatch" | "shutdown";
+
 export type MRSWorkerRequest = {
   protocol: typeof MRS_WORKER_PROTOCOL;
   requestId: string;
-  operation: "validate" | "prepare" | "dispatch" | "shutdown";
+  operation: MRSWorkerOperation;
   serverId: string;
   modId: string;
   expectedModuleSha256: string;
