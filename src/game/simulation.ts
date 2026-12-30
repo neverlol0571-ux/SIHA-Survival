@@ -39,7 +39,7 @@ export type WaterSource = { id:string; x:number; z:number; remaining:number; cap
 export type DroppedBag = { id: string; x: number; z: number; ownerId: string; inventory: PlayerInventory; createdTick: number };
 export type SimulationWorld = {
   worldId: string; seed: number; width: number; depth: number; tick: number; revision: number;
-  resourceMultiplier: number; gatherRespawnMultiplier?: number; scrapMultiplier?: number; componentMultiplier?: number; recyclerMultiplier?: number; players: Record<string, PlayerState>;
+  resourceMultiplier: number; gatherRespawnMultiplier?: number; scrapMultiplier?: number; componentMultiplier?: number; recyclerMultiplier?: number; experienceMultiplier?: number; craftingCostMultiplier?: number; buildingCostMultiplier?: number; players: Record<string, PlayerState>;
   resources: Record<string, ResourceNode>; structures: Record<string, Structure>;
   storageContainers: Record<string,StorageContainer>; waterSources: Record<string,WaterSource>;
   droppedBags: Record<string, DroppedBag>;
@@ -256,21 +256,22 @@ export function applyPlayerAction(world:SimulationWorld,playerId:string,action:P
     if(componentItem)nextPlayer.inventory[componentItem]+=componentAmount;
     if(node.kind==="wood"&&nextPlayer.equipment.stoneAxeDurability>0)nextPlayer.equipment.stoneAxeDurability--;
     if(["stone","metal_fragments","scrap"].includes(node.kind)&&nextPlayer.equipment.stonePickaxeDurability>0)nextPlayer.equipment.stonePickaxeDurability--;
-    Object.assign(nextPlayer,addExperience(nextPlayer,5));event="resource.harvested";
+    Object.assign(nextPlayer,addExperience(nextPlayer,5*(world.experienceMultiplier??1)));event="resource.harvested";
   }else if(action.type==="eat_berries"){
     if(player.inventory.berries<1)return{world,result:{accepted:false,code:"INSUFFICIENT_RESOURCES",revision:world.revision}};
     nextPlayer.inventory.berries--;nextPlayer.hunger=Math.min(100,player.hunger+20);nextPlayer.thirst=Math.min(100,player.thirst+8);event="player.ate";
   }else if(action.type==="build_shelter"||action.type==="build_campfire"||action.type==="build_chest"||action.type==="build_recycler"){
     const cell=key(player.position.x,player.position.z),kind=action.type==="build_shelter"?"shelter":action.type==="build_campfire"?"campfire":action.type==="build_chest"?"chest":"recycler";
-    const wood=kind==="shelter"?8:kind==="campfire"?5:kind==="chest"?12:20;
-    const stone=kind==="shelter"?4:kind==="campfire"?2:kind==="chest"?4:0;
-    const metal=kind==="recycler"?15:0;
+    const costMultiplier=world.buildingCostMultiplier??1;
+    const wood=Math.ceil((kind==="shelter"?8:kind==="campfire"?5:kind==="chest"?12:20)*costMultiplier);
+    const stone=Math.ceil((kind==="shelter"?4:kind==="campfire"?2:kind==="chest"?4:0)*costMultiplier);
+    const metal=Math.ceil((kind==="recycler"?15:0)*costMultiplier);
     if(structures[cell]||storageContainers[cell])return{world,result:{accepted:false,code:"OCCUPIED",revision:world.revision}};
     if(player.inventory.wood<wood||player.inventory.stone<stone||player.inventory.metal_fragments<metal)return{world,result:{accepted:false,code:"INSUFFICIENT_RESOURCES",revision:world.revision}};
     nextPlayer.inventory.wood-=wood;nextPlayer.inventory.stone-=stone;nextPlayer.inventory.metal_fragments-=metal;if(kind==="shelter")nextPlayer.shelters++;
     if(kind==="chest")storageContainers={...storageContainers,[cell]:{id:"chest-"+cell,kind:"wooden_chest",x:player.position.x,z:player.position.z,ownerId:playerId,inventory:emptyInventory(),capacity:300}};
     else structures={...structures,[cell]:{id:kind+"-"+cell,kind,x:player.position.x,z:player.position.z,ownerId:playerId}};
-    Object.assign(nextPlayer,addExperience(nextPlayer,20));event=kind==="shelter"?"structure.built":kind==="campfire"?"structure.campfire_built":kind==="chest"?"storage.chest_built":"structure.recycler_built";
+    Object.assign(nextPlayer,addExperience(nextPlayer,20*(world.experienceMultiplier??1)));event=kind==="shelter"?"structure.built":kind==="campfire"?"structure.campfire_built":kind==="chest"?"storage.chest_built":"structure.recycler_built";
   }else if(action.type==="recycle_item"){
     if(!COMPONENT_ITEMS.includes(action.item)||!Number.isSafeInteger(action.amount)||action.amount<1||action.amount>99999)return{world,result:{accepted:false,code:"INVALID_ACTION",revision:world.revision}};
     const cell=key(player.position.x,player.position.z),machine=structures[cell];
@@ -292,12 +293,14 @@ export function applyPlayerAction(world:SimulationWorld,playerId:string,action:P
     droppedBags={...droppedBags};delete droppedBags[bag.id];event="inventory.loot_collected";
   }else if(action.type==="craft_stone_axe"||action.type==="craft_stone_pickaxe"||action.type==="craft_bandage"){
     const recipe=action.type==="craft_stone_axe"?CRAFTING_RECIPES.stone_axe:action.type==="craft_stone_pickaxe"?CRAFTING_RECIPES.stone_pickaxe:CRAFTING_RECIPES.bandage;
-    for(const [item,cost] of Object.entries(recipe.cost) as Array<[InventoryItem,number]>)if(nextPlayer.inventory[item]<cost)return{world,result:{accepted:false,code:"INSUFFICIENT_RESOURCES",revision:world.revision}};
-    for(const [item,cost] of Object.entries(recipe.cost) as Array<[InventoryItem,number]>)nextPlayer.inventory[item]-=cost;
+    const costMultiplier=world.craftingCostMultiplier??1;
+    const costs=Object.entries(recipe.cost).map(([item,cost])=>[item,Math.ceil(cost*costMultiplier)] as [InventoryItem,number]);
+    for(const [item,cost] of costs)if(nextPlayer.inventory[item]<cost)return{world,result:{accepted:false,code:"INSUFFICIENT_RESOURCES",revision:world.revision}};
+    for(const [item,cost] of costs)nextPlayer.inventory[item]-=cost;
     if(action.type==="craft_stone_axe")nextPlayer.equipment.stoneAxeDurability=CRAFTING_RECIPES.stone_axe.durability;
     else if(action.type==="craft_stone_pickaxe")nextPlayer.equipment.stonePickaxeDurability=CRAFTING_RECIPES.stone_pickaxe.durability;
     else nextPlayer.inventory.bandages++;
-    Object.assign(nextPlayer,addExperience(nextPlayer,recipe.experience));event="item.crafted";
+    Object.assign(nextPlayer,addExperience(nextPlayer,recipe.experience*(world.experienceMultiplier??1)));event="item.crafted";
   }else if(action.type==="drink_water"){
     const targetX=action.x===undefined?player.position.x:action.x,targetZ=action.z===undefined?player.position.z:action.z;
     if(!Number.isInteger(targetX)||!Number.isInteger(targetZ)||Math.abs(targetX-player.position.x)+Math.abs(targetZ-player.position.z)>3||targetX<0||targetZ<0||targetX>=world.width||targetZ>=world.depth)return{world,result:{accepted:false,code:"OUT_OF_BOUNDS",revision:world.revision}};

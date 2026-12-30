@@ -97,7 +97,8 @@ export function isServerPlayerCapacityAvailable(currentPlayers:number, config:Se
 export function createConfiguredSimulationWorld(worldId:string, seed:number, config:ServerConfig):SimulationWorld {
   if (!validateServerConfig(config)) throw new Error("Invalid server configuration.");
   const dimensions=createServerWorldDimensions(config);
-  return createSimulationWorld(worldId,seed,dimensions.width,dimensions.depth,config.economy.resourceMultiplier,config.economy.gatherRespawnMultiplier,config.economy.scrapMultiplier,config.economy.componentMultiplier,config.economy.recyclerMultiplier);
+  const world=createSimulationWorld(worldId,seed,dimensions.width,dimensions.depth,config.economy.resourceMultiplier,config.economy.gatherRespawnMultiplier,config.economy.scrapMultiplier,config.economy.componentMultiplier,config.economy.recyclerMultiplier);
+  return {...world,experienceMultiplier:config.progression.experienceMultiplier,craftingCostMultiplier:config.economy.craftingCostMultiplier,buildingCostMultiplier:config.economy.buildingCostMultiplier};
 }
 
 /** Compatibility bridge for lobbies created before full server configuration storage. */
