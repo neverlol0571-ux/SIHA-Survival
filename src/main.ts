@@ -67,6 +67,7 @@ let viewMode:"3d"|"map"="3d";
 $("#viewToggle").onclick=()=>{viewMode=viewMode==="3d"?"map":"3d";$("#world3d").classList.toggle("hidden",viewMode!=="3d");$("#map").classList.toggle("hidden",viewMode!=="map");$("#viewToggle").textContent=viewMode==="3d"?"КАРТА":"3D МИР";if(viewMode==="map")draw();};
 $("#interact3d").onclick=()=>{if(viewMode==="3d"){if(serverSessionId){if(gameConnection.connectionState==="connected")gameConnection.send("player.input",{action:{type:"harvest"}},serverSessionId);}else if(collectAt(pos.x,pos.y))update();}};
 function draw(){
+  renderer3d.invalidate();
   const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);
   if(!r.width||!r.height)return;
   canvas.width=Math.round(r.width*d);canvas.height=Math.round(r.height*d);

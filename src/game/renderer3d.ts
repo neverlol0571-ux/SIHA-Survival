@@ -25,6 +25,7 @@ export class FirstPersonRenderer {
   private actors=new THREE.Group();
   private center="";
   private lastSeed=-1;
+  private actorsDirty=true;
   private yaw=0;
   private pitch=0;
   private dragging=false;
@@ -79,12 +80,17 @@ export class FirstPersonRenderer {
     return group;
   }
 
+  invalidate(){this.actorsDirty=true;}
+
   private rebuild(){
-    const p=this.world.position(),cx=Math.floor(p.x),cz=Math.floor(p.z),key=cx+","+cz;
-    if(key===this.center&&this.lastSeed===this.world.seed)return;
-    this.center=key;this.lastSeed=this.world.seed;
-    this.terrain.clear();this.actors.clear();
-    for(let z=cz-18;z<=cz+18;z++)for(let x=cx-18;x<=cx+18;x++){
+    const p=this.world.position(),cx=Math.floor(p.x/8)*8,cz=Math.floor(p.z/8)*8,key=cx+","+cz;
+    const terrainChanged=key!==this.center||this.lastSeed!==this.world.seed;
+    if(!terrainChanged&&!this.actorsDirty)return;
+    if(terrainChanged){
+      this.center=key;this.lastSeed=this.world.seed;this.terrain.clear();
+    }
+    this.actors.clear();
+    if(terrainChanged)for(let z=cz-18;z<=cz+18;z++)for(let x=cx-18;x<=cx+18;x++){
       const biome=this.world.insideBounds(x,z)?this.world.biomeAt(this.world.seed,x,z):"ocean";
       const floor=new THREE.Mesh(new THREE.PlaneGeometry(1,1),this.material(biome));
       floor.rotation.x=-Math.PI/2;floor.position.set(x,biome==="ocean"?-.18:0,z);this.terrain.add(floor);
@@ -97,6 +103,7 @@ export class FirstPersonRenderer {
       const avatar=new THREE.Group();avatar.position.set(player.position.x,0,player.position.z);
       const body=new THREE.Mesh(new THREE.CapsuleGeometry(.22,.85,3,7),new THREE.MeshStandardMaterial({color:0xb5a0e8}));body.position.y=.68;avatar.add(body);this.actors.add(avatar);
     }
+    this.actorsDirty=false;
   }
 
   private bindLook(){
