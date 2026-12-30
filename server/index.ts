@@ -20,6 +20,7 @@ import {
   createSimulationWorld,
   normalizeResourceMultiplier,
   advanceSurvival,
+  advanceResourceRespawns,
   normalizePlayerInventory,
   emptyInventory,
   type PlayerAction,
@@ -486,7 +487,7 @@ async function handleAuthenticatedMessage(
       try {
         await mutateSession(session, async () => {
           const serverTick = Math.max(session.world.tick + 1, Math.floor(Date.now() / 100));
-          const agedWorld = advanceSurvival(session.world, serverTick, { hungerEnabled: session.config.survival.hungerEnabled, thirstEnabled: session.config.survival.thirstEnabled, regenerationMultiplier: session.config.survival.regenerationMultiplier });
+          const agedWorld = advanceResourceRespawns(advanceSurvival(session.world, serverTick, { hungerEnabled: session.config.survival.hungerEnabled, thirstEnabled: session.config.survival.thirstEnabled, regenerationMultiplier: session.config.survival.regenerationMultiplier }), serverTick, session.config.economy.gatherRespawnMultiplier);
           if (agedWorld.revision !== session.world.revision) {
             await saveWorldSnapshot(session.lobbyId, agedWorld);
             session.world = agedWorld;
@@ -678,7 +679,8 @@ const survivalTimer = setInterval(() => {
   const serverTick = Math.floor(Date.now() / 100);
   for (const session of sessions.values()) {
     void mutateSession(session, async () => {
-      const aged = advanceSurvival(session.world, Math.max(session.world.tick + 1, serverTick), { hungerEnabled: session.config.survival.hungerEnabled, thirstEnabled: session.config.survival.thirstEnabled, regenerationMultiplier: session.config.survival.regenerationMultiplier });
+      const tick = Math.max(session.world.tick + 1, serverTick);
+      const aged = advanceResourceRespawns(advanceSurvival(session.world, tick, { hungerEnabled: session.config.survival.hungerEnabled, thirstEnabled: session.config.survival.thirstEnabled, regenerationMultiplier: session.config.survival.regenerationMultiplier }), tick, session.config.economy.gatherRespawnMultiplier);
       if (aged === session.world || aged.revision === session.world.revision) return;
       await saveWorldSnapshot(session.lobbyId, aged);
       session.world = aged;
