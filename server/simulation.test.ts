@@ -378,7 +378,8 @@ test("scrap harvesting grants configured components and uses independent economy
  assert.equal(result.result.accepted,true);
  if(!result.result.accepted)return;
  assert.equal(result.result.player.inventory.scrap,3);
- const componentCount=COMPONENT_ITEMS.reduce((sum,item)=>sum+result.result.player.inventory[item],0);
+ const inventory=result.result.player.inventory;
+ const componentCount=COMPONENT_ITEMS.reduce((sum,item)=>sum+inventory[item],0);
  assert.equal(componentCount,4);
 });
 
