@@ -18,6 +18,8 @@ export type MRSAdminApiConfig = {
 };
 
 const locks = new Map<string, Promise<void>>();
+let activeMRSUploads = 0;
+const MAX_CONCURRENT_MRS_UPLOADS = 2;
 const CAPABILITIES = new Set<MRSCapability>([
   "world.read", "world.generate", "world.replace", "poi.register", "poi.replace",
   "rules.read", "rules.override.economy", "rules.override.survival",
@@ -170,7 +172,13 @@ export async function handleMRSAdminRequest(
           json(response, 415, { error: "expected_mrs_archive_content_type" });
           return;
         }
-        const archive = await readBody(request, MRS_ARCHIVE_LIMITS.maxArchiveBytes);
+        const declaredLength = Number(request.headers["content-length"] ?? 0);
+        if (declaredLength > MRS_ARCHIVE_LIMITS.maxArchiveBytes) throw Object.assign(new Error("MRS archive exceeds the upload limit."), { statusCode: 413 });
+        if (activeMRSUploads >= MAX_CONCURRENT_MRS_UPLOADS) throw Object.assign(new Error("MRS upload capacity is busy; retry shortly."), { statusCode: 429 });
+        activeMRSUploads += 1;
+        let archive: Buffer;
+        try { archive = await readBody(request, MRS_ARCHIVE_LIMITS.maxArchiveBytes); }
+        finally { activeMRSUploads -= 1; }
         const capabilityHeader = request.headers["x-mrs-capabilities"];
         let capabilities: MRSCapability[] = [];
         if (typeof capabilityHeader === "string") {
@@ -191,12 +199,14 @@ export async function handleMRSAdminRequest(
           approvedAt: new Date().toISOString(),
           approvedBy: actor.userId,
         };
+        const packageHeader = request.headers["x-mrs-package-id"];
+        const packageIdHeader = typeof packageHeader === "string" ? packageHeader : "";
         const operation: Extract<MRSModOperation, { kind: "install" | "update" }> = {
           kind: action,
-          packageId: request.headers["x-mrs-package-id"] as string,
+          packageId: packageIdHeader,
           archiveHash: "sha256:" + "0".repeat(64),
         };
-        if (!operation.packageId || !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(operation.packageId)) {
+        if (!/^[a-z0-9][a-z0-9._-]{2,63}$/.test(operation.packageId)) {
           throw Object.assign(new Error("x-mrs-package-id must contain the package ID."), { statusCode: 400 });
         }
         ownerGrant.modId = operation.packageId;
