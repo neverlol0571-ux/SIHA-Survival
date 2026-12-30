@@ -11,13 +11,21 @@ export const MRS_ARCHIVE_LIMITS = Object.freeze({
 });
 
 export const MRS_WASM_LIMITS = Object.freeze({
+  maxModuleBytes: 32 * 1024 * 1024,
+  maxImports: 64,
+  maxExports: 64,
   maxLinearMemoryBytes: 128 * 1024 * 1024,
   maxTableElements: 100_000,
   maxCallStackDepth: 512,
+  maxWasmStackBytes: 512 * 1024,
   fuelPerTick: 2_000_000,
   maxOutputBytesPerTick: 2 * 1024 * 1024,
   maxPersistentNamespaceBytes: 16 * 1024 * 1024,
   wallClockBudgetMsPerTick: 20,
+  memory64Enabled: false,
+  multiMemoryEnabled: false,
+  relaxedSimdEnabled: false,
+  memoryInitCopyOnWriteEnabled: false,
 });
 
 export type MRSArchiveEntry = {
