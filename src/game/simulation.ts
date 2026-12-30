@@ -36,7 +36,7 @@ export type WaterSource = { id:string; x:number; z:number; remaining:number; cap
 export type DroppedBag = { id: string; x: number; z: number; ownerId: string; inventory: PlayerInventory; createdTick: number };
 export type SimulationWorld = {
   worldId: string; seed: number; width: number; depth: number; tick: number; revision: number;
-  resourceMultiplier: number; players: Record<string, PlayerState>;
+  resourceMultiplier: number; gatherRespawnMultiplier?: number; players: Record<string, PlayerState>;
   resources: Record<string, ResourceNode>; structures: Record<string, Structure>;
   storageContainers: Record<string,StorageContainer>; waterSources: Record<string,WaterSource>;
   droppedBags: Record<string, DroppedBag>;
@@ -59,7 +59,7 @@ export function normalizeResourceMultiplier(value: unknown): number {
   const parsed = Number(value);
   return Number.isInteger(parsed) ? Math.max(1, Math.min(100, parsed)) : 1;
 }
-export function createSimulationWorld(worldId: string, seed: number, width = 128, depth = 128, resourceMultiplier = 1): SimulationWorld {
+export function createSimulationWorld(worldId: string, seed: number, width = 128, depth = 128, resourceMultiplier = 1, gatherRespawnMultiplier = 1): SimulationWorld {
   const w = clamp(Math.floor(width), 16, 2048), d = clamp(Math.floor(depth), 16, 2048);
   const resources: Record<string, ResourceNode> = {};
   const waterSources:Record<string,WaterSource>={};
@@ -70,7 +70,7 @@ export function createSimulationWorld(worldId: string, seed: number, width = 128
     const kind: ResourceKind | null = roll > .965 ? "wood" : roll > .94 ? "stone" : roll > .91 ? "berries" : roll > .885 ? "fiber" : roll > .865 ? "metal_fragments" : roll > .85 ? "scrap" : null;
     if (kind) resources[key(x,z)] = { id: "res-" + key(x,z), kind, x, z, remaining: kind === "wood" ? 3 : 2 };
   }
-  return { worldId, seed, width:w, depth:d, tick:0, revision:0, resourceMultiplier:normalizeResourceMultiplier(resourceMultiplier), players:{}, resources, structures:{}, storageContainers:{}, waterSources, droppedBags:{} };
+  return { worldId, seed, width:w, depth:d, tick:0, revision:0, resourceMultiplier:normalizeResourceMultiplier(resourceMultiplier), gatherRespawnMultiplier:Number.isInteger(gatherRespawnMultiplier)?Math.max(1,Math.min(100,gatherRespawnMultiplier)):1, players:{}, resources, structures:{}, storageContainers:{}, waterSources, droppedBags:{} };
 }
 export function addPlayer(world: SimulationWorld, playerId: string): SimulationWorld {
   if (!playerId || playerId.length > 128) throw new Error("Invalid player id.");
