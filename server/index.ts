@@ -219,6 +219,14 @@ function broadcast(session: Session, kind: MessageKind, payload: Record<string, 
   for (const peer of session.peers) send(peer, kind, payload, session.lobbyId);
 }
 
+function disconnectAllSessionsForUpstreamFailure(): void {
+  for (const session of sessions.values()) {
+    for (const peer of [...session.peers]) {
+      closeWithError(peer, "UPSTREAM_UNAVAILABLE", "Игровой сервер потерял связь с облачным хранилищем. Игровая сессия завершена.", 1012);
+    }
+  }
+}
+
 function detachFromSession(socket: WebSocket, state: PeerState): void {
   const session = state.session;
   if (!session || !state.user) return;
@@ -401,7 +409,7 @@ async function handleAuthenticatedMessage(
           send(socket, "server.ack", { action: "player.input", revision: resolved.result.revision }, session.lobbyId);
         });
       } catch {
-        sendError(socket, "WORLD_SAVE_FAILED", "The action was not committed because the world could not be saved.", true);
+        disconnectAllSessionsForUpstreamFailure();
       }
       return;
     }
