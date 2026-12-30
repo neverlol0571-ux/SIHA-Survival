@@ -19,6 +19,7 @@ import {
   createSimulationWorld,
   normalizeResourceMultiplier,
   advanceSurvival,
+  normalizePlayerInventory,
   type PlayerAction,
   type SimulationWorld,
 } from "../src/game/simulation";
@@ -121,7 +122,7 @@ function parseRawData(data: RawData): string {
 function isPlayerAction(value: unknown): value is PlayerAction {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const action = value as Record<string, unknown>;
-  if (["harvest","eat_berries","build_shelter","build_campfire","loot_bag","respawn"].includes(action.type as string)) return true;
+  if (["harvest","eat_berries","build_shelter","build_campfire","loot_bag","respawn","craft_stone_axe","craft_stone_pickaxe","craft_bandage","use_bandage"].includes(action.type as string)) return true;
   if (action.type !== "move") return false;
   return Number.isInteger(action.dx) && Number.isInteger(action.dz)
     && [-1, 0, 1].includes(action.dx as number)
@@ -165,6 +166,10 @@ function hydrateWorldSnapshot(snapshot: SimulationWorld): SimulationWorld {
     resourceMultiplier: normalizeResourceMultiplier(snapshot.resourceMultiplier),
     players: Object.fromEntries(Object.entries(snapshot.players ?? {}).map(([id, player]) => [id, {
       ...player,
+      inventory: normalizePlayerInventory(player.inventory),
+      equipment: player.equipment ?? { stoneAxeDurability: 0, stonePickaxeDurability: 0 },
+      experience: player.experience ?? 0,
+      level: player.level ?? 1,
       alive: player.alive ?? true,
       deaths: player.deaths ?? 0,
       respawnAtTick: player.respawnAtTick ?? null,
