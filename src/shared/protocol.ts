@@ -11,6 +11,7 @@ export type MessageKind =
   | "session.snapshot"
   | "player.input"
   | "player.state"
+  | "player.presence"
   | "profile.sync"
   | "server.ack"
   | "server.error"
@@ -48,7 +49,7 @@ export function createEnvelope<T extends Record<string, unknown>>(
   };
 }
 
-const MESSAGE_KINDS = new Set<MessageKind>(["auth.authenticate", "auth.accepted", "auth.rejected", "world.event", "session.join", "session.leave", "session.snapshot.request", "session.snapshot", "player.input", "player.state", "profile.sync", "server.ack", "server.error", "heartbeat"]);
+const MESSAGE_KINDS = new Set<MessageKind>(["auth.authenticate", "auth.accepted", "auth.rejected", "world.event", "session.join", "session.leave", "session.snapshot.request", "session.snapshot", "player.input", "player.state", "player.presence", "profile.sync", "server.ack", "server.error", "heartbeat"]);
 
 export function isProtocolEnvelope(value: unknown): value is ProtocolEnvelope {
   if (!value || typeof value !== "object") return false;
