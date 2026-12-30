@@ -459,15 +459,18 @@ export async function removeStoredMRSArchive(input: {
   const root = path.resolve(input.storageRoot, "packages") + path.sep;
   const target = path.resolve(input.packageDirectory);
   if (!target.startsWith(root) || target === root.slice(0, -1)) fail("refusing to remove outside the MRS package store");
+  await ensurePrivateDirectory(path.dirname(target));
   const info = await lstat(target);
   if (!info.isDirectory() || info.isSymbolicLink()) fail("refusing to remove a non-directory or linked package path");
   await rm(target, { recursive: true, force: false });
 }
 
 export async function readStoredMRSArchive(packageDirectory: string): Promise<Buffer> {
+  await ensurePrivateDirectory(packageDirectory);
   const archivePath = path.join(packageDirectory, "package.mrs");
-  const info = await stat(archivePath);
-  if (!info.isFile() || info.size > MRS_ARCHIVE_LIMITS.maxArchiveBytes) fail("stored archive is invalid");
+  const info = await lstat(archivePath);
+  if (!info.isFile() || info.isSymbolicLink() || info.size > MRS_ARCHIVE_LIMITS.maxArchiveBytes ||
+      (info.mode & 0o077) !== 0) fail("stored archive is invalid or not private");
   return readFile(archivePath);
 }
 
