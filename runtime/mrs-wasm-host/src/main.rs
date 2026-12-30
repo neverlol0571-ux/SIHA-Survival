@@ -1,177 +1,187 @@
 use anyhow::{bail, Context, Result};
-use serde::Serialize;
-use std::{env, path::Path};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{collections::BTreeSet, env, fs::File, io::{self, Read, Write}, path::{Path, PathBuf}};
 use wasmtime::{Config, Engine, ExternType, FuncType, Module};
 
 const MAX_MODULE_BYTES: u64 = 32 * 1024 * 1024;
-const MAX_MEMORY_PAGES: u64 = 2048; // 128 MiB at 64 KiB/page
+const MAX_MEMORY_PAGES: u64 = 2048;
+const MAX_FRAME_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Serialize)]
 struct ValidationReport {
-    valid: bool,
-    abi: &'static str,
-    imports: usize,
-    exports: usize,
-    memory_max_bytes: u64,
-    fuel_metering_enabled: bool,
-    max_wasm_stack_bytes: u64,
-    memory64_enabled: bool,
-    multi_memory_enabled: bool,
-    relaxed_simd_enabled: bool,
+    valid: bool, abi: &'static str, imports: usize, exports: usize,
+    memory_max_bytes: u64, fuel_metering_enabled: bool, max_wasm_stack_bytes: u64,
+    memory64_enabled: bool, multi_memory_enabled: bool, relaxed_simd_enabled: bool,
     message: String,
 }
 
-fn matches_signature(function: &FuncType, expected_params: &[&str], expected_results: &[&str]) -> bool {
-    let params: Vec<String> = function.params().iter().map(|value| format!("{value:?}")).collect();
-    let results: Vec<String> = function.results().iter().map(|value| format!("{value:?}")).collect();
-    params.iter().map(String::as_str).eq(expected_params.iter().copied()) &&
-        results.iter().map(String::as_str).eq(expected_results.iter().copied())
+#[derive(Deserialize)]
+struct WorkerRequest {
+    protocol: String,
+    #[serde(rename="requestId")] request_id: String,
+    operation: String,
+    #[serde(rename="serverId")] server_id: String,
+    #[serde(rename="modId")] mod_id: String,
+    #[serde(rename="expectedModuleSha256")] expected_module_sha256: String,
+    payload: serde_json::Value,
 }
+#[derive(Serialize)]
+struct WorkerResponse {
+    protocol: &'static str,
+    #[serde(rename="requestId")] request_id: String,
+    ok: bool,
+    #[serde(skip_serializing_if="Option::is_none")] result: Option<serde_json::Value>,
+    #[serde(skip_serializing_if="Option::is_none")] error: Option<WorkerError>,
+}
+#[derive(Serialize)]
+struct WorkerError { code: &'static str, message: String }
+struct WorkerState { module: Option<Module>, hash: Option<String>, server: Option<String>, mod_id: Option<String> }
 
-fn allowed_import(name: &str, function: &FuncType) -> bool {
+fn signature(f: &FuncType, params: &[&str], results: &[&str]) -> bool {
+    let p: Vec<String> = f.params().iter().map(|v| format!("{v:?}")).collect();
+    let r: Vec<String> = f.results().iter().map(|v| format!("{v:?}")).collect();
+    p.iter().map(String::as_str).eq(params.iter().copied()) && r.iter().map(String::as_str).eq(results.iter().copied())
+}
+fn allowed_import(name: &str, f: &FuncType) -> bool {
     match name {
-        "log" => matches_signature(function, &["I32", "I32", "I32"], &["I32"]),
-        "world_read" => matches_signature(function, &["I32", "I32", "I32", "I32"], &["I32"]),
-        "world_command" | "event_publish" => matches_signature(function, &["I32", "I32"], &["I32"]),
-        "storage_get" | "storage_set" => matches_signature(function, &["I32", "I32", "I32", "I32"], &["I32"]),
+        "log" => signature(f, &["I32","I32","I32"], &["I32"]),
+        "world_read" | "storage_get" | "storage_set" => signature(f, &["I32","I32","I32","I32"], &["I32"]),
+        "world_command" | "event_publish" => signature(f, &["I32","I32"], &["I32"]),
         _ => false,
     }
 }
-
-fn expected_export(name: &str, function: &FuncType) -> bool {
+fn allowed_export(name: &str, f: &FuncType) -> bool {
     match name {
-        "mrs_abi_version" => matches_signature(function, &[], &["I32"]),
-        "mrs_alloc" => matches_signature(function, &["I32"], &["I32"]),
-        "mrs_free" => matches_signature(function, &["I32", "I32"], &[]),
-        "mrs_dispatch" => matches_signature(function, &["I32", "I32", "I32"], &["I64"]),
+        "mrs_abi_version" => signature(f, &[], &["I32"]),
+        "mrs_alloc" => signature(f, &["I32"], &["I32"]),
+        "mrs_free" => signature(f, &["I32","I32"], &[]),
+        "mrs_dispatch" => signature(f, &["I32","I32","I32"], &["I64"]),
         _ => false,
     }
 }
-
-fn validate(path: &Path) -> Result<ValidationReport> {
-    let metadata = std::fs::symlink_metadata(path).context("cannot read module metadata")?;
-    if !metadata.file_type().is_file() || metadata.file_type().is_symlink() || metadata.len() == 0 || metadata.len() > MAX_MODULE_BYTES {
-        bail!("module file is empty, not regular, or exceeds 32 MiB");
-    }
-
-    let mut config = Config::new();
-    // Keep the accepted instruction set and fuel behavior stable across hosts.
-    config
-        .consume_fuel(true)
-        .memory_init_cow(false)
-        .max_wasm_stack(512 * 1024)
-        .wasm_memory64(false)
-        .wasm_multi_memory(false)
-        .wasm_relaxed_simd(false);
-    let engine = Engine::new(&config).context("cannot initialize Wasmtime engine")?;
-    let module = Module::from_file(&engine, path).context("module failed WebAssembly validation/compilation")?;
-
-    let mut import_count = 0usize;
-    let mut seen_imports = std::collections::BTreeSet::new();
-    for import in module.imports() {
-        import_count += 1;
-        if import_count > 64 {
-            bail!("module exceeds the 64-import ABI limit");
-        }
-        if !seen_imports.insert((import.module().to_string(), import.name().to_string())) {
-            bail!("duplicate imported function name");
-        }
-        if import.module() != "mrs_host_v1" {
-            bail!("forbidden import module: {}", import.module());
-        }
-        let ExternType::Func(function) = import.ty() else {
-            bail!("only function imports are permitted");
-        };
-        if !allowed_import(import.name(), &function) {
-            bail!("unknown import or signature: {}", import.name());
-        }
-    }
-
-    let mut has_memory = false;
-    let mut memory_max_bytes = 0u64;
-    let mut seen_exports = std::collections::BTreeSet::new();
-    let mut function_exports = std::collections::BTreeSet::new();
-
-    for export in module.exports() {
-        if seen_exports.len() >= 64 {
-            bail!("module exceeds the 64-export ABI limit");
-        }
-        if !seen_exports.insert(export.name().to_string()) {
-            bail!("duplicate export name");
-        }
-        match export.ty() {
-            ExternType::Memory(memory) if export.name() == "memory" => {
-                if has_memory {
-                    bail!("multiple exported memories are not permitted");
-                }
-                has_memory = true;
-                let maximum = memory.maximum().context("memory must declare a fixed maximum")?;
-                if maximum > MAX_MEMORY_PAGES || memory.minimum() > maximum {
-                    bail!("linear memory exceeds 128 MiB or has invalid bounds");
-                }
-                memory_max_bytes = maximum * 65_536;
-            }
-            ExternType::Func(function) => {
-                if !expected_export(export.name(), &function) {
-                    bail!("unknown function export or invalid signature: {}", export.name());
-                }
-                function_exports.insert(export.name().to_string());
-            }
-            _ => bail!("unsupported exported WebAssembly object: {}", export.name()),
-        }
-    }
-
-    if !has_memory {
-        bail!("required exported memory is missing");
-    }
-    for required in ["mrs_abi_version", "mrs_alloc", "mrs_free", "mrs_dispatch"] {
-        if !function_exports.contains(required) {
-            bail!("required ABI export is missing: {required}");
-        }
-    }
-
-    Ok(ValidationReport {
-        valid: true,
-        abi: "mrs-wasm32-v1",
-        imports: import_count,
-        exports: seen_exports.len(),
-        memory_max_bytes,
-        fuel_metering_enabled: true,
-        max_wasm_stack_bytes: 512 * 1024,
-        memory64_enabled: false,
-        multi_memory_enabled: false,
-        relaxed_simd_enabled: false,
-        message: "module structure and ABI signatures accepted; module was not executed".to_string(),
-    })
+fn make_engine() -> Result<Engine> {
+    let mut c = Config::new();
+    c.consume_fuel(true).memory_init_cow(false).max_wasm_stack(512*1024)
+        .wasm_memory64(false).wasm_multi_memory(false).wasm_relaxed_simd(false);
+    Engine::new(&c).context("cannot initialize Wasmtime")
 }
-
-fn main() {
-    let args: Vec<String> = env::args().collect();
-    if args.len() != 3 || args[1] != "validate" {
-        eprintln!("usage: mrs-wasm-host validate <module.wasm>");
-        std::process::exit(2);
+fn validate(path: &Path) -> Result<(ValidationReport, Module)> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.file_type().is_file() || meta.file_type().is_symlink() || meta.len()==0 || meta.len()>MAX_MODULE_BYTES {
+        bail!("module must be a regular non-empty file no larger than 32 MiB");
     }
-
-    match validate(Path::new(&args[2])) {
-        Ok(report) => {
-            println!("{}", serde_json::to_string(&report).expect("report serializes"));
+    let engine = make_engine()?;
+    let module = Module::from_file(&engine,path).context("invalid WebAssembly module")?;
+    let mut imports=0usize; let mut import_names=BTreeSet::new();
+    for i in module.imports() {
+        imports+=1;
+        if imports>64 || i.module()!="mrs_host_v1" || !import_names.insert((i.module().to_owned(),i.name().to_owned())) {
+            bail!("forbidden or excessive import");
         }
-        Err(error) => {
-            let report = ValidationReport {
-                valid: false,
-                abi: "mrs-wasm32-v1",
-                imports: 0,
-                exports: 0,
-                memory_max_bytes: 0,
-                fuel_metering_enabled: true,
-                max_wasm_stack_bytes: 512 * 1024,
-                memory64_enabled: false,
-                multi_memory_enabled: false,
-                relaxed_simd_enabled: false,
-                message: format!("{error:#}"),
-            };
-            println!("{}", serde_json::to_string(&report).expect("report serializes"));
-            std::process::exit(1);
+        let ExternType::Func(f)=i.ty() else { bail!("only function imports are allowed"); };
+        if !allowed_import(i.name(),&f) { bail!("unknown import/signature: {}",i.name()); }
+    }
+    let mut exports=BTreeSet::new(); let mut functions=BTreeSet::new(); let mut memory_max_bytes=0u64;
+    for e in module.exports() {
+        if exports.len()>=64 || !exports.insert(e.name().to_owned()) { bail!("duplicate/excessive export"); }
+        match e.ty() {
+            ExternType::Memory(m) if e.name()=="memory" => {
+                let max=m.maximum().context("memory maximum is required")?;
+                if max>MAX_MEMORY_PAGES || m.minimum()>max { bail!("memory exceeds 128 MiB"); }
+                memory_max_bytes=max*65536;
+            }
+            ExternType::Func(f) => {
+                if !allowed_export(e.name(),&f) { bail!("unknown export/signature: {}",e.name()); }
+                functions.insert(e.name().to_owned());
+            }
+            _ => bail!("unsupported export: {}",e.name()),
         }
     }
+    for required in ["memory","mrs_abi_version","mrs_alloc","mrs_free","mrs_dispatch"] {
+        if !exports.contains(required) { bail!("missing required export: {required}"); }
+    }
+    Ok((ValidationReport { valid:true,abi:"mrs-wasm32-v1",imports,exports:exports.len(),memory_max_bytes,
+        fuel_metering_enabled:true,max_wasm_stack_bytes:512*1024,memory64_enabled:false,
+        multi_memory_enabled:false,relaxed_simd_enabled:false,
+        message:"module structure accepted; guest code has not been executed".into() },module))
+}
+fn resolve_module(root:&Path, raw:&str)->Result<PathBuf>{
+    let root=root.canonicalize().context("module root unavailable")?;
+    let requested=Path::new(raw);
+    if !requested.is_absolute(){bail!("module path must be absolute");}
+    let meta=std::fs::symlink_metadata(requested)?;
+    if meta.file_type().is_symlink() || !meta.file_type().is_file(){bail!("module must be a regular non-symlink file");}
+    let resolved=requested.canonicalize()?;
+    if !resolved.starts_with(&root){bail!("module path escapes private module root");}
+    Ok(resolved)
+}
+fn hash_file(path:&Path)->Result<String>{
+    let mut file=File::open(path)?; let mut h=Sha256::new(); let mut buf=[0u8;65536]; let mut total=0u64;
+    loop{let n=file.read(&mut buf)?;if n==0{break;}total+=n as u64;if total>MAX_MODULE_BYTES{bail!("module exceeds 32 MiB");}h.update(&buf[..n]);}
+    Ok(format!("{:x}",h.finalize()))
+}
+fn reply(id:String,result:Result<serde_json::Value>)->WorkerResponse{
+    match result{
+        Ok(v)=>WorkerResponse{protocol:"mrs-worker-ipc-v1",request_id:id,ok:true,result:Some(v),error:None},
+        Err(e)=>WorkerResponse{protocol:"mrs-worker-ipc-v1",request_id:id,ok:false,result:None,error:Some(WorkerError{code:"MRS_WORKER_OPERATION_FAILED",message:format!("{e:#}").chars().take(512).collect()})}
+    }
+}
+fn handle(req:WorkerRequest,root:&Path,state:&mut WorkerState)->(WorkerResponse,bool){
+    let id=req.request_id.clone();
+    let result=(||->Result<serde_json::Value>{
+        if req.protocol!="mrs-worker-ipc-v1" || req.server_id.len()>64 || req.mod_id.len()>96 ||
+            req.expected_module_sha256.len()!=64 || !req.expected_module_sha256.chars().all(|c|c.is_ascii_hexdigit()) {bail!("invalid worker request identity/protocol");}
+        match req.operation.as_str(){
+            "validate"|"prepare"=>{
+                let raw=req.payload.get("module_path").and_then(|v|v.as_str()).context("payload.module_path required")?;
+                let path=resolve_module(root,raw)?;
+                let hash=hash_file(&path)?;
+                if !hash.eq_ignore_ascii_case(&req.expected_module_sha256){bail!("module SHA-256 mismatch");}
+                let (report,module)=validate(&path)?;
+                let preparing=req.operation=="prepare";
+                if preparing{state.module=Some(module);state.hash=Some(hash.clone());state.server=Some(req.server_id);state.mod_id=Some(req.mod_id);}
+                Ok(serde_json::json!({"valid":report.valid,"abi":report.abi,"imports":report.imports,
+                    "exports":report.exports,"memory_max_bytes":report.memory_max_bytes,"module_sha256":hash,
+                    "prepared":preparing,"execution_available":false,"message":report.message}))
+            }
+            "dispatch"=>{
+                if state.module.is_none() || state.hash.as_deref()!=Some(req.expected_module_sha256.as_str()) ||
+                    state.server.as_deref()!=Some(req.server_id.as_str()) || state.mod_id.as_deref()!=Some(req.mod_id.as_str()) {
+                    bail!("matching prepared module not found");
+                }
+                bail!("guest dispatch disabled: deterministic host ABI, StoreLimits and tick transaction are not implemented");
+            }
+            "shutdown"=>Ok(serde_json::json!({"stopped":true})),
+            _=>bail!("unknown worker operation")
+        }
+    })();
+    let stop=req.operation=="shutdown";
+    (reply(id,result),stop)
+}
+fn write_frame(out:&mut impl Write,r:&WorkerResponse)->Result<()>{
+    let body=serde_json::to_vec(r)?;
+    if body.is_empty()||body.len()>MAX_FRAME_BYTES{bail!("response frame too large");}
+    out.write_all(&(body.len() as u32).to_be_bytes())?;out.write_all(&body)?;out.flush()?;Ok(())
+}
+fn worker(root:&Path)->Result<()>{
+    let stdin=io::stdin();let mut input=stdin.lock();let stdout=io::stdout();let mut output=stdout.lock();
+    let mut state=WorkerState{module:None,hash:None,server:None,mod_id:None};
+    loop{
+        let mut header=[0u8;4];
+        match input.read_exact(&mut header){Ok(())=>{},Err(e) if e.kind()==io::ErrorKind::UnexpectedEof=>return Ok(()),Err(e)=>return Err(e.into())}
+        let len=u32::from_be_bytes(header) as usize;if len==0||len>MAX_FRAME_BYTES{bail!("invalid request frame length");}
+        let mut body=vec![0u8;len];input.read_exact(&mut body).context("truncated request frame")?;
+        let req:WorkerRequest=serde_json::from_slice(&body).context("invalid worker JSON")?;
+        let (res,stop)=handle(req,root,&mut state);write_frame(&mut output,&res)?;if stop{return Ok(());}
+    }
+}
+fn main(){
+    let args:Vec<String>=env::args().collect();
+    let result=match args.get(1).map(String::as_str){
+        Some("validate") if args.len()==3=>validate(Path::new(&args[2])).map(|(r,_)|serde_json::to_string(&r).expect("serialize report")),
+        Some("worker") if args.len()==3=>worker(Path::new(&args[2])).map(|_|String::new()),
+        _=>bail!("usage: mrs-wasm-host validate <module.wasm> | worker <private-module-root>")
+    };
+    match result{Ok(out) if !out.is_empty()=>println!("{out}"),Ok(_)=>{},Err(e)=>{eprintln!("{e:#}");std::process::exit(1);}}
 }
