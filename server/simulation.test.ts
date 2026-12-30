@@ -323,3 +323,35 @@ test("server day and night clock follows configured real-time lengths",async()=>
  assert.equal(getWorldClock(9000,config).phase,"day");
  assert.throws(()=>getWorldClock(-1,config));
 });
+
+
+test("depleted resource nodes respawn on server time using configured multiplier",async()=>{
+ const {advanceResourceRespawns}=await import("../src/game/simulation");
+ let world=createSimulationWorld("resource-respawn",551,64,64,1,2);
+ const node=Object.values(world.resources).find(n=>n.kind==="wood");assert.ok(node);
+ const cell=node!.x+","+node!.z;
+ world={...world,tick:99,resources:{...world.resources,[cell]:{...node!,remaining:0,respawnAtTick:100}}};
+ const before=advanceResourceRespawns(world,99,2);
+ assert.equal(before.resources[cell].remaining,0);
+ const restored=advanceResourceRespawns(world,100,2);
+ assert.equal(restored.resources[cell].remaining,3);
+ assert.equal(restored.resources[cell].respawnAtTick,undefined);
+ assert.equal(restored.revision,world.revision+1);
+});
+
+test("harvesting the last unit schedules a deterministic resource respawn",()=>{
+ const id="gather-timer";
+ let world=addPlayer(createSimulationWorld("gather-timer",552,64,64,1,4),id);
+ const node=Object.values(world.resources).find(n=>n.kind==="wood"&&n.remaining===3);assert.ok(node);
+ const cell=node!.x+","+node!.z;
+ world={...world,players:{...world.players,[id]:{...world.players[id],position:{x:node!.x,y:0,z:node!.z,lastActionTick:0}}}};
+ let result=applyPlayerAction(world,id,{type:"harvest"},5);assert.equal(result.result.accepted,true);
+ if(!result.result.accepted)return;
+ let current=result.world;
+ result=applyPlayerAction(current,id,{type:"harvest"},10);assert.equal(result.result.accepted,true);
+ if(!result.result.accepted)return;
+ result=applyPlayerAction(result.world,id,{type:"harvest"},15);assert.equal(result.result.accepted,true);
+ if(!result.result.accepted)return;
+ assert.equal(result.world.resources[cell].remaining,0);
+ assert.equal(result.world.resources[cell].respawnAtTick,15+9000);
+});
