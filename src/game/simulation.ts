@@ -46,7 +46,7 @@ export type SimulationWorld = {
 };
 export type PlayerAction =
   | { type: "move"; dx: -1 | 0 | 1; dz: -1 | 0 | 1 }
-  | { type: "harvest" | "eat_berries" | "build_shelter" | "build_campfire" | "build_chest" | "build_recycler" | "loot_bag" | "respawn" | "craft_stone_axe" | "craft_stone_pickaxe" | "craft_bandage" | "use_bandage" | "drink_water" }
+  | { type: "harvest" | "eat_berries" | "build_shelter" | "build_campfire" | "build_chest" | "build_recycler" | "loot_bag" | "respawn" | "craft_stone_axe" | "craft_stone_pickaxe" | "craft_bandage" | "use_bandage" | "drink_water" | "fill_water_bottle" | "drink_water_bottle" }
   | { type: "deposit_item" | "withdraw_item"; item: InventoryItem; amount: number }
   | { type: "recycle_item"; item: ComponentItem; amount: number };
 export type ActionResult =
@@ -185,7 +185,7 @@ export function advanceResourceRespawns(world:SimulationWorld,serverTick:number,
 export function applyPlayerAction(world:SimulationWorld,playerId:string,action:PlayerAction,serverTick:number):{world:SimulationWorld;result:ActionResult}{
   const player=world.players[playerId];
   if(!player)return{world,result:{accepted:false,code:"PLAYER_NOT_FOUND",revision:world.revision}};
-  if(!action||typeof action!=="object"||!["move","harvest","eat_berries","build_shelter","build_campfire","build_chest","build_recycler","recycle_item","loot_bag","respawn","craft_stone_axe","craft_stone_pickaxe","craft_bandage","use_bandage","drink_water","use_campfire","rest_at_shelter","deposit_item","withdraw_item"].includes(action.type))
+  if(!action||typeof action!=="object"||!["move","harvest","eat_berries","build_shelter","build_campfire","build_chest","build_recycler","recycle_item","loot_bag","respawn","craft_stone_axe","craft_stone_pickaxe","craft_bandage","use_bandage","drink_water","fill_water_bottle","drink_water_bottle","use_campfire","rest_at_shelter","deposit_item","withdraw_item"].includes(action.type))
     return{world,result:{accepted:false,code:"INVALID_ACTION",revision:world.revision}};
   if(action.type==="respawn"){
     if(player.alive)return{world,result:{accepted:false,code:"PLAYER_ALIVE",revision:world.revision}};
@@ -264,6 +264,16 @@ export function applyPlayerAction(world:SimulationWorld,playerId:string,action:P
     if(nextPlayer.thirst>=100)return{world,result:{accepted:false,code:"INVALID_ACTION",revision:world.revision}};
     const remaining=source.remaining-1;waterSources={...waterSources,[cell]:{...source,remaining,...(remaining===0?{respawnAtTick:serverTick+Math.max(1,Math.floor(36_000/Math.max(1,Math.min(100,world.gatherRespawnMultiplier??1))))}:{})}};
     nextPlayer.thirst=Math.min(100,nextPlayer.thirst+35);event="player.drank_water";
+  }else if(action.type==="fill_water_bottle"){
+    const cell=key(player.position.x,player.position.z),source=waterSources[cell];
+    if(!source||source.remaining<=0)return{world,result:{accepted:false,code:"NO_WATER",revision:world.revision}};
+    if(nextPlayer.inventory.water_bottle>=20)return{world,result:{accepted:false,code:"INVENTORY_LIMIT",revision:world.revision}};
+    const remaining=source.remaining-1;waterSources={...waterSources,[cell]:{...source,remaining,...(remaining===0?{respawnAtTick:serverTick+Math.max(1,Math.floor(36_000/Math.max(1,Math.min(100,world.gatherRespawnMultiplier??1))))}:{})}};
+    nextPlayer.inventory.water_bottle++;event="water.bottle_filled";
+  }else if(action.type==="drink_water_bottle"){
+    if(nextPlayer.inventory.water_bottle<1)return{world,result:{accepted:false,code:"INSUFFICIENT_RESOURCES",revision:world.revision}};
+    if(nextPlayer.thirst>=100)return{world,result:{accepted:false,code:"INVALID_ACTION",revision:world.revision}};
+    nextPlayer.inventory.water_bottle--;nextPlayer.thirst=Math.min(100,nextPlayer.thirst+45);event="player.drank_bottled_water";
   }else if(action.type==="deposit_item"||action.type==="withdraw_item"){
     if(!INVENTORY_ITEMS.includes(action.item)||!Number.isSafeInteger(action.amount)||action.amount<1||action.amount>99999)
       return{world,result:{accepted:false,code:"INVALID_ACTION",revision:world.revision}};
