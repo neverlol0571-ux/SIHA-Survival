@@ -205,7 +205,7 @@ export function applyPlayerAction(world:SimulationWorld,playerId:string,action:P
       return{world,result:{accepted:false,code:"INVALID_ACTION",revision:world.revision}};
     const x=player.position.x+action.dx,z=player.position.z+action.dz;
     if(x<0||z<0||x>=world.width||z>=world.depth)return{world,result:{accepted:false,code:"OUT_OF_BOUNDS",revision:world.revision}};
-    const blocked=(tx:number,tz:number)=>!!structures[key(tx,tz)]||!!storageContainers[key(tx,tz)]||Object.entries(world.players).some(([id,other])=>id!==playerId&&other.alive&&other.position.x===tx&&other.position.z===tz);
+    const blocked=(tx:number,tz:number)=>biomeAt(world.seed,tx,tz)==="ocean"||!!structures[key(tx,tz)]||!!storageContainers[key(tx,tz)]||Object.entries(world.players).some(([id,other])=>id!==playerId&&other.alive&&other.position.x===tx&&other.position.z===tz);
     if(blocked(x,z)||(action.dx!==0&&action.dz!==0&&(blocked(player.position.x+action.dx,player.position.z)||blocked(player.position.x,player.position.z+action.dz))))return{world,result:{accepted:false,code:"OCCUPIED",revision:world.revision}};
     nextPlayer.position={...player.position,x,z};event="player.moved";
   }else if(action.type==="harvest"){
