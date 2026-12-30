@@ -64,7 +64,7 @@
       "maxLength": 256
     },
     "runtime": {
-      "const": "wasm32-wasi"
+      "const": "mrs-wasm32-v1"
     },
     "entrypoint": {
       "type": "string",
