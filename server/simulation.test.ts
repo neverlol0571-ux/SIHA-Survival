@@ -155,7 +155,7 @@ test("campfire crafting consumes resources and creates a world structure", () =>
 
 test("legacy inventory snapshots gain new item slots without losing old resources", () => {
   assert.deepEqual(normalizePlayerInventory({wood:8,stone:2,berries:1}), {
-    wood:8,stone:2,berries:1,fiber:0,metal_fragments:0,scrap:0,bandages:0,
+    wood:8,stone:2,berries:1,fiber:0,metal_fragments:0,scrap:0,bandages:0,water_bottle:0,
   });
 });
 
@@ -218,12 +218,12 @@ test("drinking from a water source restores thirst and consumes source capacity"
 test("wooden chest deposits and withdraws resources atomically and is owner-only",()=>{
  const id="chest-owner";let world=addPlayer(createSimulationWorld("chest",919,64,64),id);
  const p=world.players[id];const cell=p.position.x+","+p.position.z;
- world={...world,players:{...world.players,[id]:{...p,inventory:{...p.inventory,wood:20,stone:10}}}};
+ world={...world,players:{...world.players,[id]:{...p,inventory:{...p.inventory,wood:30,stone:10}}}};
  const built=applyPlayerAction(world,id,{type:"build_chest"},10);assert.equal(built.result.accepted,true);if(!built.result.accepted)return;
  const deposited=applyPlayerAction(built.world,id,{type:"deposit_item",item:"wood",amount:10},20);assert.equal(deposited.result.accepted,true);if(!deposited.result.accepted)return;
- assert.equal(deposited.result.player.inventory.wood,3);
+ assert.equal(deposited.result.player.inventory.wood,8);
  assert.equal(deposited.world.storageContainers[cell].inventory.wood,10);
- const taken=applyPlayerAction(deposited.world,id,{type:"withdraw_item",item:"wood",amount:4},30);assert.equal(taken.result.accepted,true);if(taken.result.accepted){assert.equal(taken.result.player.inventory.wood,7);assert.equal(taken.world.storageContainers[cell].inventory.wood,6);}
+ const taken=applyPlayerAction(deposited.world,id,{type:"withdraw_item",item:"wood",amount:4},30);assert.equal(taken.result.accepted,true);if(taken.result.accepted){assert.equal(taken.result.player.inventory.wood,12);assert.equal(taken.world.storageContainers[cell].inventory.wood,6);}
  const intruder=addPlayer(taken.world,"intruder");const denied=applyPlayerAction(intruder,"intruder",{type:"withdraw_item",item:"wood",amount:1},40);assert.equal(denied.result.accepted,false);if(!denied.result.accepted)assert.equal(denied.result.code,"NOT_CONTAINER_OWNER");
 });
 
