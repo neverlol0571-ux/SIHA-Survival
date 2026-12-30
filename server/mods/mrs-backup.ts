@@ -108,10 +108,13 @@ export async function createMRSBackup(input: {
 
 /** Verify checksum and envelope before a backup can be used for recovery. */
 export async function readMRSBackup(
+  storageRoot: string,
   directory: string,
   expectedLobbyId: string,
 ): Promise<{ document: MRSBackupDocument; sha256: string }> {
   const resolved = path.resolve(directory);
+  const backupRoot = path.resolve(storageRoot, "backups", expectedLobbyId) + path.sep;
+  if (!resolved.startsWith(backupRoot)) throw new Error("MRS backup path is outside the expected lobby backup directory.");
   const directoryInfo = await lstat(resolved);
   if (!directoryInfo.isDirectory() || directoryInfo.isSymbolicLink()) throw new Error("MRS backup directory is not trusted.");
   const manifestPath = path.join(resolved, "manifest.json");
