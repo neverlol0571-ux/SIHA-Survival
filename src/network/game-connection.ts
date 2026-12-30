@@ -21,6 +21,7 @@ export class GameConnection {
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private lastHeartbeatAt = 0;
   private manuallyClosed = false;
   private tokenProvider: TokenProvider | null = null;
 
@@ -77,9 +78,13 @@ export class GameConnection {
         return;
       }
       if (parsed.kind === "auth.accepted") {
+        this.lastHeartbeatAt = Date.now();
         this.reconnectAttempt = 0;
         this.setState("connected");
         this.startHeartbeat();
+      } else if (parsed.kind === "heartbeat") {
+        this.lastHeartbeatAt = Date.now();
+        this.options.onMessage?.(parsed);
       } else if (parsed.kind === "auth.rejected") {
         const message = typeof parsed.payload.message === "string" ? parsed.payload.message : "Server rejected authentication.";
         this.fail(new Error(message));
@@ -117,11 +122,18 @@ export class GameConnection {
 
   private startHeartbeat(): void {
     this.stopHeartbeat();
+    const interval = this.options.heartbeatMs ?? 15_000;
+    this.lastHeartbeatAt = Date.now();
     this.heartbeatTimer = setInterval(() => {
       if (this.state !== "connected") return;
+      if (Date.now() - this.lastHeartbeatAt > interval * 2.5) {
+        this.setState("disconnected", "Игровой сервер перестал отвечать. Соединение закрыто; можно запросить переподключение.");
+        this.socket?.close(4000, "Heartbeat timeout");
+        return;
+      }
       try { this.sendRaw(createEnvelope("heartbeat", { client_time: new Date().toISOString() }, { sequence: ++this.sequence })); }
-      catch (error) { this.fail(error); }
-    }, this.options.heartbeatMs ?? 15_000);
+      catch (error) { this.fail(error); this.socket?.close(4000, "Heartbeat send failed"); }
+    }, interval);
   }
 
   private stopHeartbeat(): void {
