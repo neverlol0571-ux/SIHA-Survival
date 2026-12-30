@@ -43,3 +43,9 @@ The dedicated server exposes `GET /health` and `/ws` (SIHA protocol v1). Lobby w
 
 
 The dedicated server can be containerized with the included `Dockerfile`. Configure its Supabase credentials and exact browser origins as server-side environment secrets before deploying. The container is a deployment artifact only; it is not automatically hosted by GitHub.
+
+## Server settings and MineReal_Studio mods
+
+The server configuration contract is defined in `src/game/server-config.ts`: map sectors from 3×3 to 12×12, separate economy multipliers, survival/combat/building/team/progression/access/operations settings, and a 1–120 day wipe interval. The `.MRS` package manifest contract is defined in `src/mods/mrs-manifest.ts`. See [the server configuration and MRS platform design](docs/SERVER_CONFIGURATION_AND_MRS.md). These are foundational contracts; the full server-settings UI, persistent configuration flow, mod archive loader and sandbox runtime are still future implementation work.
+
+The main menu attributes the project to **MineReal_Studio**.
