@@ -196,6 +196,21 @@ export function advanceResourceRespawns(world:SimulationWorld,serverTick:number,
   return changed?{...world,tick:Math.max(world.tick,serverTick),revision:world.revision+1,resources,waterSources}:world;
 }
 
+
+/** Expire abandoned death bags after one real-world hour (server ticks are 100 ms). */
+export function advanceDroppedBagDecay(world:SimulationWorld,serverTick:number,lifetimeTicks=36_000):SimulationWorld {
+  if(!Number.isSafeInteger(serverTick)||serverTick<world.tick||!Number.isSafeInteger(lifetimeTicks)||lifetimeTicks<1)return world;
+  const current=world.droppedBags??{};
+  let next:Record<string,DroppedBag>|null=null;
+  for(const [id,bag] of Object.entries(current)){
+    if(!Number.isSafeInteger(bag.createdTick)||serverTick-bag.createdTick<lifetimeTicks)continue;
+    if(!next)next={...current};
+    delete next[id];
+  }
+  if(!next&&serverTick===world.tick)return world;
+  return {...world,tick:Math.max(world.tick,serverTick),revision:next?world.revision+1:world.revision,droppedBags:next??current};
+}
+
 export function applyPlayerAction(world:SimulationWorld,playerId:string,action:PlayerAction,serverTick:number):{world:SimulationWorld;result:ActionResult}{
   const player=world.players[playerId];
   if(!player)return{world,result:{accepted:false,code:"PLAYER_NOT_FOUND",revision:world.revision}};
