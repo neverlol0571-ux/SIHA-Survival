@@ -27,6 +27,7 @@ export class FirstPersonRenderer {
   private actors=new THREE.Group();
   private center="";
   private lastSeed=-1;
+  private boundsKey="";
   private actorsDirty=true;
   private yaw=0;
   private pitch=0;
@@ -117,16 +118,30 @@ export class FirstPersonRenderer {
 
   private rebuild(){
     const p=this.world.position(),cx=Math.floor(p.x/8)*8,cz=Math.floor(p.z/8)*8,key=cx+","+cz;
-    const terrainChanged=key!==this.center||this.lastSeed!==this.world.seed;
+    const edge=[[-18,-18],[0,-18],[18,-18],[-18,0],[18,0],[-18,18],[0,18],[18,18]] as const;
+    const boundsKey=edge.map(([dx,dz])=>this.world.insideBounds(cx+dx,cz+dz)?"1":"0").join("");
+    const terrainChanged=key!==this.center||this.lastSeed!==this.world.seed||boundsKey!==this.boundsKey;
     if(!terrainChanged&&!this.actorsDirty)return;
     if(terrainChanged){
-      this.center=key;this.lastSeed=this.world.seed;this.clearGroup(this.terrain,false);
+      this.center=key;this.lastSeed=this.world.seed;this.boundsKey=boundsKey;this.clearGroup(this.terrain,false);
     }
     this.clearGroup(this.actors,true);
-    if(terrainChanged)for(let z=cz-18;z<=cz+18;z++)for(let x=cx-18;x<=cx+18;x++){
-      const biome=this.world.insideBounds(x,z)?this.world.biomeAt(this.world.seed,x,z):"ocean";
-      const floor=new THREE.Mesh(new THREE.PlaneGeometry(1,1),this.material(biome));
-      floor.rotation.x=-Math.PI/2;floor.position.set(x,biome==="ocean"?-.18:0,z);this.terrain.add(floor);
+    if(terrainChanged){
+      const cells=new Map<string,THREE.Vector3[]>();
+      for(let z=cz-18;z<=cz+18;z++)for(let x=cx-18;x<=cx+18;x++){
+        const biome=this.world.insideBounds(x,z)?this.world.biomeAt(this.world.seed,x,z):"ocean";
+        let positions=cells.get(biome);if(!positions){positions=[];cells.set(biome,positions);}
+        positions.push(new THREE.Vector3(x,biome==="ocean"?-.18:0,z));
+      }
+      const geometry=new THREE.PlaneGeometry(1,1);
+      const rotation=new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI/2,0,0));
+      const scale=new THREE.Vector3(1,1,1);
+      for(const [biome,positions] of cells){
+        const mesh=new THREE.InstancedMesh(geometry,this.material(biome),positions.length);
+        const matrix=new THREE.Matrix4();
+        positions.forEach((position,index)=>{matrix.compose(position,rotation,scale);mesh.setMatrixAt(index,matrix);});
+        mesh.instanceMatrix.needsUpdate=true;mesh.frustumCulled=false;this.terrain.add(mesh);
+      }
     }
     for(let z=Math.floor(p.z)-11;z<=Math.floor(p.z)+11;z++)for(let x=Math.floor(p.x)-11;x<=Math.floor(p.x)+11;x++){
       const kind=this.world.resourceAt(x,z);
