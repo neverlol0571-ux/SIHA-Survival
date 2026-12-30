@@ -1,6 +1,6 @@
 # MRS server lifecycle and ownership state
 
-The server's installed-mod state is separate from the uploaded archive store. It records a monotonically increasing revision, desired installed package descriptors, the exact `activeInstalled` package snapshot from the last successful activation, owner grants, active-set fingerprint, world schema version and pending-restart state.
+The server's installed-mod state is separate from the uploaded archive store. It records a monotonically increasing revision, desired installed package descriptors, the exact `activeInstalled` package snapshot from the last successful activation, owner grants, active-set fingerprint, world schema version and pending-restart state. The audit trail distinguishes completed activation from install/update/enable/disable/remove.
 
 All install/enable/disable/remove/update operations are owner-only. Uploaded archives enter quarantine first; the trusted host validates the archive and signature before an install candidate can enter the installed set. The browser never writes this state directly.
 
@@ -14,7 +14,7 @@ All install/enable/disable/remove/update operations are owner-only. Uploaded arc
 - supports install, update, enable, disable and remove plans;
 - returns a new revision with `pendingRestart`, without mutating the old state.
 
-`server/mods/mrs-persistence.ts` connects this state contract to Supabase through service-role-only RPCs. The database migration `20261230002744_add_mrs_server_state` has been applied to the configured cloud project. It adds `game_lobby_mod_states` and `game_lobby_mod_audit`, with row-level security enabled and direct table access revoked from `anon` and `authenticated`. Compare-and-swap revision commits and their audit entry are atomic. A live permission query confirmed that only `service_role` can execute the MRS RPCs; `anon` and `authenticated` cannot read the state table or call the RPCs.
+`server/mods/mrs-persistence.ts` connects this state contract to Supabase through service-role-only RPCs. Database migrations `20261230002744_add_mrs_server_state`, `20261230002745_harden_mrs_state_commit_rpc` and `20261230002746_add_mrs_activation_audit` have been applied to the configured cloud project. It adds `game_lobby_mod_states` and `game_lobby_mod_audit`, with row-level security enabled and direct table access revoked from `anon` and `authenticated`. Compare-and-swap revision commits and their audit entry are atomic. A live permission query confirmed that only `service_role` can execute the MRS RPCs; `anon` and `authenticated` cannot read the state table or call the RPCs.
 
 `server/mods/mrs-admin-api.ts` exposes owner-authenticated management routes under `/admin/lobbies/{lobbyId}/mods`: GET lists the installed set, POST with `?action=install` or `?action=update` accepts a raw `.MRS` archive, PATCH enables/disables a package, and DELETE removes it. Every route verifies the Supabase bearer token and the lobby owner membership (`member_role = owner`), checks browser origin allowlisting, and serializes changes with a per-lobby lock. The installer receives explicit owner-approved capabilities through `x-mrs-capabilities`; the uploaded package ID is bound to the `x-mrs-package-id` header. The server reads trusted publisher PEM public keys from `MRS_TRUSTED_PUBLISHER_KEYS_JSON` and stores package bytes under `MRS_STORAGE_ROOT`.
 
