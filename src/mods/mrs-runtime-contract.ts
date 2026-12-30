@@ -118,7 +118,8 @@ export type MRSActivationError = {
 export type MRSResolvedModSet = {
   ordered: MRSInstalledMod[];
   modded: boolean;
-  fingerprint: MRSHash;
+  /** Canonical input; the trusted host computes SHA-256 before persistence. */
+  fingerprintInput: string;
   effectiveCapabilities: Record<MRSModId, MRSCapability[]>;
 };
 
@@ -170,7 +171,7 @@ export function validateMRSDescriptor(input: unknown): input is MRSModDescriptor
 }
 
 const versionParts = (version: string): number[] =>
-  version.split(".").slice(0, 3).map(part => Number.parseInt(part, 10));
+  /^\\d+\\.\\d+\\.\\d+$/.test(version) ? version.split(".").map(Number) : [];
 
 /** Intentionally supports only exact versions and simple ^major.minor.patch ranges. */
 export function satisfiesMRSVersion(version: string, range: string): boolean {
@@ -259,7 +260,7 @@ export function resolveMRSModSet(installed: MRSInstalledMod[]): {
   // intentionally does not rely on browser crypto or Node APIs.
   const fingerprintInput = ordered.map(x => `${x.descriptor.id}@${x.descriptor.version}:${x.archiveHash}`).join("|");
   return {
-    result: { ordered, modded: ordered.length > 0, fingerprint: `sha256:${"0".repeat(64)}`, effectiveCapabilities },
+    result: { ordered, modded: ordered.length > 0, fingerprintInput, effectiveCapabilities },
     errors: [],
   };
 }
@@ -279,8 +280,18 @@ export function resolveMRSOverride<T>(
     .sort((a,b) => a.override.priority - b.override.priority || a.item.descriptor.id.localeCompare(b.item.descriptor.id));
   for (const candidate of candidates) {
     const item = candidate.item;
-    const granted = item.ownerGrant.capabilities.some(cap => cap.startsWith("rules.override."));
-    if (candidate.override.requiresOwnerApproval && !granted) {
+    const capabilityByDomain: Record<string, MRSCapability> = {
+      economy: "rules.override.economy",
+      survival: "rules.override.survival",
+      combat: "rules.override.combat",
+      building: "rules.override.building",
+      progression: "rules.override.progression",
+      wipe: "rules.override.wipe",
+    };
+    const domain = key.split(".")[0];
+    const required = capabilityByDomain[domain];
+    const granted = !!required && item.ownerGrant.capabilities.includes(required);
+    if (!granted || (candidate.override.requiresOwnerApproval && !item.ownerGrant.capabilities.includes(required!))) {
       rejected.push(item.descriptor.id);
       continue;
     }
