@@ -35,7 +35,7 @@ export type BiomeKind = "ocean" | "beach" | "forest" | "plains" | "rocklands" | 
 export type ResourceNode = { id: string; kind: ResourceKind; biome?: BiomeKind; x: number; z: number; remaining: number; respawnAtTick?: number };
 export type Structure = { id: string; kind: "shelter" | "campfire" | "recycler"; x: number; z: number; ownerId: string };
 export type StorageContainer = { id:string; kind:"wooden_chest"; x:number; z:number; ownerId:string; inventory:PlayerInventory; capacity:number };
-export type WaterSource = { id:string; x:number; z:number; remaining:number; capacity:number };
+export type WaterSource = { id:string; x:number; z:number; remaining:number; capacity:number; respawnAtTick?:number };
 export type DroppedBag = { id: string; x: number; z: number; ownerId: string; inventory: PlayerInventory; createdTick: number };
 export type SimulationWorld = {
   worldId: string; seed: number; width: number; depth: number; tick: number; revision: number;
@@ -167,20 +167,25 @@ export function advanceSurvival(world: SimulationWorld, serverTick: number, rule
 /** Restore depleted resource nodes using trusted server ticks. Base respawn is one hour at 1x. */
 export function advanceResourceRespawns(world:SimulationWorld,serverTick:number,gatherRespawnMultiplier=1):SimulationWorld {
   if(!Number.isSafeInteger(serverTick)||serverTick<world.tick||!Number.isInteger(gatherRespawnMultiplier)||gatherRespawnMultiplier<1||gatherRespawnMultiplier>100)return world;
-  let resources=world.resources,changed=false;
+  let resources=world.resources,waterSources=world.waterSources??{},changed=false;
   for(const [cell,node] of Object.entries(world.resources)){
     if(node.remaining!==0||!Number.isSafeInteger(node.respawnAtTick)||serverTick<(node.respawnAtTick as number))continue;
     if(!changed)resources={...resources};
     resources[cell]={...node,remaining:node.kind==="wood"?3:2,respawnAtTick:undefined};
     changed=true;
   }
-  return changed?{...world,tick:Math.max(world.tick,serverTick),revision:world.revision+1,resources}:world;
+  for(const [cell,source] of Object.entries(waterSources)){
+    if(source.remaining!==0||!Number.isSafeInteger(source.respawnAtTick)||serverTick<(source.respawnAtTick as number))continue;
+    if(!changed){resources={...resources};waterSources={...waterSources};}
+    waterSources[cell]={...source,remaining:source.capacity,respawnAtTick:undefined};changed=true;
+  }
+  return changed?{...world,tick:Math.max(world.tick,serverTick),revision:world.revision+1,resources,waterSources}:world;
 }
 
 export function applyPlayerAction(world:SimulationWorld,playerId:string,action:PlayerAction,serverTick:number):{world:SimulationWorld;result:ActionResult}{
   const player=world.players[playerId];
   if(!player)return{world,result:{accepted:false,code:"PLAYER_NOT_FOUND",revision:world.revision}};
-  if(!action||typeof action!=="object"||!["move","harvest","eat_berries","build_shelter","build_campfire","build_chest","build_recycler","recycle_item","loot_bag","respawn","craft_stone_axe","craft_stone_pickaxe","craft_bandage","use_bandage","drink_water","deposit_item","withdraw_item"].includes(action.type))
+  if(!action||typeof action!=="object"||!["move","harvest","eat_berries","build_shelter","build_campfire","build_chest","build_recycler","recycle_item","loot_bag","respawn","craft_stone_axe","craft_stone_pickaxe","craft_bandage","use_bandage","drink_water","use_campfire","rest_at_shelter","deposit_item","withdraw_item"].includes(action.type))
     return{world,result:{accepted:false,code:"INVALID_ACTION",revision:world.revision}};
   if(action.type==="respawn"){
     if(player.alive)return{world,result:{accepted:false,code:"PLAYER_ALIVE",revision:world.revision}};
@@ -257,7 +262,7 @@ export function applyPlayerAction(world:SimulationWorld,playerId:string,action:P
     const cell=key(player.position.x,player.position.z),source=waterSources[cell];
     if(!source||source.remaining<=0)return{world,result:{accepted:false,code:"NO_WATER",revision:world.revision}};
     if(nextPlayer.thirst>=100)return{world,result:{accepted:false,code:"INVALID_ACTION",revision:world.revision}};
-    waterSources={...waterSources,[cell]:{...source,remaining:source.remaining-1}};
+    const remaining=source.remaining-1;waterSources={...waterSources,[cell]:{...source,remaining,...(remaining===0?{respawnAtTick:serverTick+Math.max(1,Math.floor(36_000/Math.max(1,Math.min(100,world.gatherRespawnMultiplier??1))))}:{})}};
     nextPlayer.thirst=Math.min(100,nextPlayer.thirst+35);event="player.drank_water";
   }else if(action.type==="deposit_item"||action.type==="withdraw_item"){
     if(!INVENTORY_ITEMS.includes(action.item)||!Number.isSafeInteger(action.amount)||action.amount<1||action.amount>99999)
@@ -281,6 +286,17 @@ export function applyPlayerAction(world:SimulationWorld,playerId:string,action:P
     if(nextPlayer.inventory.bandages<1)return{world,result:{accepted:false,code:"INSUFFICIENT_RESOURCES",revision:world.revision}};
     if(nextPlayer.health>=100)return{world,result:{accepted:false,code:"INVALID_ACTION",revision:world.revision}};
     nextPlayer.inventory.bandages--;nextPlayer.health=Math.min(100,nextPlayer.health+35);Object.assign(nextPlayer,addExperience(nextPlayer,3));event="player.healed";
+  }else if(action.type==="use_campfire"){
+    const cell=key(player.position.x,player.position.z),fire=structures[cell];
+    if(!fire||fire.kind!=="campfire")return{world,result:{accepted:false,code:"NO_CONTAINER",revision:world.revision}};
+    if(nextPlayer.inventory.wood<1)return{world,result:{accepted:false,code:"INSUFFICIENT_RESOURCES",revision:world.revision}};
+    if(nextPlayer.health>=100)return{world,result:{accepted:false,code:"INVALID_ACTION",revision:world.revision}};
+    nextPlayer.inventory.wood--;nextPlayer.health=Math.min(100,nextPlayer.health+20);Object.assign(nextPlayer,addExperience(nextPlayer,2));event="campfire.warmed";
+  }else if(action.type==="rest_at_shelter"){
+    const cell=key(player.position.x,player.position.z),shelter=structures[cell];
+    if(!shelter||shelter.kind!=="shelter")return{world,result:{accepted:false,code:"NO_CONTAINER",revision:world.revision}};
+    if(nextPlayer.health>=100&&nextPlayer.hunger>=100&&nextPlayer.thirst>=100)return{world,result:{accepted:false,code:"INVALID_ACTION",revision:world.revision}};
+    nextPlayer.health=Math.min(100,nextPlayer.health+25);nextPlayer.hunger=Math.max(0,nextPlayer.hunger-8);nextPlayer.thirst=Math.max(0,nextPlayer.thirst-8);nextPlayer.lastSurvivalTick=serverTick;nextPlayer.hungerTickRemainder=0;nextPlayer.thirstTickRemainder=0;Object.assign(nextPlayer,addExperience(nextPlayer,4));event="shelter.rested";
   }
   const nextWorld:SimulationWorld={...world,tick:Math.max(world.tick,serverTick),revision:world.revision+1,players:{...world.players,[playerId]:nextPlayer},resources,structures,storageContainers,waterSources,droppedBags};
   return{world:nextWorld,result:{accepted:true,revision:nextWorld.revision,player:nextPlayer,event}};

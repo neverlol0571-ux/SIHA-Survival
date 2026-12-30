@@ -127,7 +127,7 @@ function parseRawData(data: RawData): string {
 function isPlayerAction(value: unknown): value is PlayerAction {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const action = value as Record<string, unknown>;
-  if (["harvest","eat_berries","build_shelter","build_campfire","build_chest","build_recycler","loot_bag","respawn","craft_stone_axe","craft_stone_pickaxe","craft_bandage","use_bandage","drink_water"].includes(action.type as string)) return true;
+  if (["harvest","eat_berries","build_shelter","build_campfire","build_chest","build_recycler","loot_bag","respawn","craft_stone_axe","craft_stone_pickaxe","craft_bandage","use_bandage","drink_water","use_campfire","rest_at_shelter"].includes(action.type as string)) return true;
   if ((action.type==="deposit_item"||action.type==="withdraw_item") && typeof action.item==="string" && ["wood","stone","berries","fiber","metal_fragments","scrap",...COMPONENT_ITEMS,"bandages","water_bottle"].includes(action.item) && Number.isSafeInteger(action.amount) && Number(action.amount)>0 && Number(action.amount)<=99999) return true;
   if (action.type === "recycle_item") return typeof action.item === "string" && COMPONENT_ITEMS.includes(action.item as typeof COMPONENT_ITEMS[number]) && Number.isSafeInteger(action.amount) && Number(action.amount) > 0 && Number(action.amount) <= 99999;
   if (action.type !== "move") return false;
