@@ -82,7 +82,7 @@ A save is bound to the exact enabled mod set and world schema. If a required mod
 
 ## Current implementation boundary
 
-The descriptor validator, formal JSON Schema, dependency/load-order resolver, override-resolution contracts, ZIP archive parser, SHA-256/Ed25519 verification, quarantine installer, durable owner state and owner-authenticated management API are present in code. The Rust Wasmtime crate at runtime/mrs-wasm-host currently validates module structure and ABI signatures only; it does not instantiate or execute mods. The actual sandbox execution host, migration worker, custom map/POI runtime, client package delivery, mod browser and in-game mod installer remain incomplete. Do not claim mods can run until those components are integrated and verified.
+The descriptor validator, formal JSON Schema, dependency/load-order resolver, override-resolution contracts, ZIP archive parser, strict UTF-8 and duplicate-key-safe canonical manifest parsing, SHA-256/Ed25519 verification, quarantine installer, durable owner state and owner-authenticated management API are present in code. The Rust Wasmtime crate at runtime/mrs-wasm-host currently validates module structure and ABI signatures only; it does not instantiate or execute mods. The actual sandbox execution host, migration worker, custom map/POI runtime, client package delivery, mod browser and in-game mod installer remain incomplete. Do not claim mods can run until those components are integrated and verified.
 
 
 The language-neutral ABI and restricted import policy are specified in [`MRS_WASM_ABI.md`](./MRS_WASM_ABI.md). The Rust validator's build and usage notes are in [`../runtime/mrs-wasm-host/README.md`](../runtime/mrs-wasm-host/README.md).
