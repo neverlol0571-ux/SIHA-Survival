@@ -2,7 +2,7 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, env, fs::File, io::{self, Read, Write}, path::{Path, PathBuf}};
-use wasmtime::{Config, Engine, ExternType, FuncType, Linker, Module, Store};
+use wasmtime::{Config, Engine, ExternType, FuncType, Instance, Linker, Module, Store};
 
 const MAX_MODULE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_MEMORY_PAGES: u64 = 2048;
@@ -128,8 +128,7 @@ fn reply(id:String,result:Result<serde_json::Value>)->WorkerResponse{
         Err(e)=>WorkerResponse{protocol:"mrs-worker-ipc-v1",request_id:id,ok:false,result:None,error:Some(WorkerError{code:"MRS_WORKER_OPERATION_FAILED",message:format!("{e:#}").chars().take(512).collect()})}
     }
 }
-fn execute_guest(engine: &Engine, module: &Module, operation: i32, input: &[u8]) -> Result<serde_json::Value> {
-    if input.len() > MAX_FRAME_BYTES { bail!("guest input exceeds 2 MiB"); }
+fn create_guest(engine: &Engine, module: &Module) -> Result<(Store<()>, Instance)> {
     let mut linker = Linker::new(engine);
     linker.func_wrap("mrs_host_v1", "log", |_level: i32, _ptr: i32, _len: i32| -> i32 { 0 })?;
     linker.func_wrap("mrs_host_v1", "world_read", |_qp: i32, _ql: i32, _op: i32, _cap: i32| -> i32 { -6 })?;
@@ -137,25 +136,29 @@ fn execute_guest(engine: &Engine, module: &Module, operation: i32, input: &[u8])
     linker.func_wrap("mrs_host_v1", "event_publish", |_ptr: i32, _len: i32| -> i32 { -6 })?;
     linker.func_wrap("mrs_host_v1", "storage_get", |_kp: i32, _kl: i32, _op: i32, _cap: i32| -> i32 { -6 })?;
     linker.func_wrap("mrs_host_v1", "storage_set", |_kp: i32, _kl: i32, _vp: i32, _vl: i32| -> i32 { -6 })?;
-
     let mut store = Store::new(engine, ());
     store.set_fuel(2_000_000)?;
     let instance = linker.instantiate(&mut store, module).context("cannot instantiate MRS guest")?;
     let version = instance.get_typed_func::<(), i32>(&mut store, "mrs_abi_version")?;
     if version.call(&mut store)? != 1 { bail!("guest reports an unsupported MRS ABI version"); }
-    let memory = instance.get_memory(&mut store, "memory").context("guest memory export missing")?;
-    let alloc = instance.get_typed_func::<i32, i32>(&mut store, "mrs_alloc")?;
-    let free = instance.get_typed_func::<(i32, i32), ()>(&mut store, "mrs_free")?;
-    let dispatch = instance.get_typed_func::<(i32, i32, i32), i64>(&mut store, "mrs_dispatch")?;
+    Ok((store, instance))
+}
+fn execute_guest(store: &mut Store<()>, instance: &Instance, operation: i32, input: &[u8]) -> Result<serde_json::Value> {
+    if input.len() > MAX_FRAME_BYTES { bail!("guest input exceeds 2 MiB"); }
+    store.set_fuel(2_000_000)?;
+    let memory = instance.get_memory(&mut *store, "memory").context("guest memory export missing")?;
+    let alloc = instance.get_typed_func::<i32, i32>(&mut *store, "mrs_alloc")?;
+    let free = instance.get_typed_func::<(i32, i32), ()>(&mut *store, "mrs_free")?;
+    let dispatch = instance.get_typed_func::<(i32, i32, i32), i64>(&mut *store, "mrs_dispatch")?;
     let input_len = i32::try_from(input.len()).context("input length overflow")?;
-    let input_ptr = alloc.call(&mut store, input_len)?;
+    let input_ptr = alloc.call(&mut *store, input_len)?;
     if input_ptr < 0 { bail!("guest rejected input allocation"); }
     let input_start = input_ptr as usize;
     let input_end = input_start.checked_add(input.len()).context("input pointer overflow")?;
-    if input_end > memory.data_size(&store) { bail!("guest input allocation is outside linear memory"); }
-    memory.write(&mut store, input_start, input).context("cannot write guest input")?;
-    let packed_result = dispatch.call(&mut store, (operation, input_ptr, input_len));
-    let input_free_result = free.call(&mut store, (input_ptr, input_len));
+    if input_end > memory.data_size(&*store) { bail!("guest input allocation is outside linear memory"); }
+    memory.write(&mut *store, input_start, input).context("cannot write guest input")?;
+    let packed_result = dispatch.call(&mut *store, (operation, input_ptr, input_len));
+    let input_free_result = free.call(&mut *store, (input_ptr, input_len));
     let packed = packed_result?;
     input_free_result?;
     let packed = packed as u64;
@@ -164,10 +167,10 @@ fn execute_guest(engine: &Engine, module: &Module, operation: i32, input: &[u8])
     if output_len == 0 { return Ok(serde_json::Value::Null); }
     if output_len > MAX_FRAME_BYTES { bail!("guest output exceeds 2 MiB"); }
     let output_end = output_ptr.checked_add(output_len).context("output pointer overflow")?;
-    if output_end > memory.data_size(&store) { bail!("guest output is outside linear memory"); }
+    if output_end > memory.data_size(&*store) { bail!("guest output is outside linear memory"); }
     let mut bytes = vec![0u8; output_len];
-    memory.read(&store, output_ptr, &mut bytes).context("cannot read guest output")?;
-    free.call(&mut store, (output_ptr as i32, output_len as i32)).context("cannot free guest output")?;
+    memory.read(&*store, output_ptr, &mut bytes).context("cannot read guest output")?;
+    free.call(&mut *store, (output_ptr as i32, output_len as i32)).context("cannot free guest output")?;
     let value: serde_json::Value = serde_json::from_slice(&bytes).context("guest output is not valid UTF-8 JSON")?;
     if !value.is_object() && !value.is_null() { bail!("guest output must be a JSON object or null"); }
     Ok(value)
