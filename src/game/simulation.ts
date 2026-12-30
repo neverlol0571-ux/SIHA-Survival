@@ -24,6 +24,7 @@ export type SimulationWorld = {
   depth: number;
   tick: number;
   revision: number;
+  resourceMultiplier: number;
   players: Record<string, PlayerState>;
   resources: Record<string, ResourceNode>;
   structures: Record<string, Structure>;
@@ -43,7 +44,12 @@ function random01(seed: number, x: number, z: number): number {
   return value - Math.floor(value);
 }
 
-export function createSimulationWorld(worldId: string, seed: number, width = 128, depth = 128): SimulationWorld {
+export function normalizeResourceMultiplier(value: unknown): number {
+  const parsed = Number(value);
+  return Number.isInteger(parsed) ? Math.max(1, Math.min(100, parsed)) : 1;
+}
+
+export function createSimulationWorld(worldId: string, seed: number, width = 128, depth = 128, resourceMultiplier = 1): SimulationWorld {
   const w = clamp(Math.floor(width), 16, 2048);
   const d = clamp(Math.floor(depth), 16, 2048);
   const resources: Record<string, ResourceNode> = {};
@@ -53,7 +59,7 @@ export function createSimulationWorld(worldId: string, seed: number, width = 128
     const kind: ResourceKind | null = roll > .965 ? "wood" : roll > .94 ? "stone" : roll > .91 ? "berries" : null;
     if (kind) resources[key(x, z)] = { id: "res-" + key(x, z), kind, x, z, remaining: kind === "wood" ? 3 : kind === "stone" ? 2 : 2 };
   }
-  return { worldId, seed, width: w, depth: d, tick: 0, revision: 0, players: {}, resources, structures: {} };
+  return { worldId, seed, width: w, depth: d, tick: 0, revision: 0, resourceMultiplier: normalizeResourceMultiplier(resourceMultiplier), players: {}, resources, structures: {} };
 }
 
 export function addPlayer(world: SimulationWorld, playerId: string): SimulationWorld {
@@ -97,7 +103,7 @@ export function applyPlayerAction(world: SimulationWorld, playerId: string, acti
     const node = world.resources[cell];
     if (!node || node.remaining <= 0) return { world, result: { accepted: false, code: "NO_RESOURCE", revision: world.revision } };
     nextResources = { ...world.resources, [cell]: { ...node, remaining: node.remaining - 1 } };
-    nextPlayer.inventory[node.kind] += 1;
+    nextPlayer.inventory[node.kind] += world.resourceMultiplier;
     event = "resource.harvested";
   } else {
     const cell = key(player.position.x, player.position.z);
