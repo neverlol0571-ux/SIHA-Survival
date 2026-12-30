@@ -20,3 +20,17 @@ All commands are schema-checked, coordinate-bounded and limited in metadata coun
 6. Re-check object existence, ownership, uniqueness, engine invariants and effective server configuration during commit. Gateway validation is not a substitute for commit-time validation.
 
 The current module provides capability-gated validation and stable ordering helpers only. It is not yet wired into `server/index.ts` or the simulation tick loop, and the world mutation commit adapter is still pending. Mods therefore cannot yet execute gameplay changes.
+
+
+## Simulation adapter milestone
+
+`server/mods/mrs-simulation-adapter.ts` adds a pure authoritative commit adapter:
+
+- MRS objects are stored separately from built-in resource nodes and structures, with stable IDs and an owning mod ID.
+- Rule overrides are stored with their source mod ID.
+- Each mod's batch is staged against copies and applied atomically. If a command fails commit-time validation, the entire batch is rejected and the previous world is returned unchanged.
+- A mod may remove only objects it owns.
+- The adapter rechecks bounds, object-ID collisions, resource occupancy and structure occupancy at commit time.
+- Accepted batches advance the world revision; the caller must persist the revision before broadcasting.
+
+This adapter is not yet called from the live server's mutation queue, and no worker currently produces commands. It therefore establishes the simulation-side transaction boundary without claiming that live MRS gameplay execution is available. The next integration must acquire the lobby mutation queue, verify the active mod set and current tick, persist accepted revisions, then broadcast only after persistence succeeds.
