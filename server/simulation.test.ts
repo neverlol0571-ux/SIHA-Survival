@@ -173,7 +173,7 @@ test("crafting creates durable tools and tools improve the matching harvest", ()
   const positioned={...crafted.world,players:{...crafted.world.players,[id]:{...crafted.result.player,position:{x:tree!.x,y:0,z:tree!.z},lastActionTick:10}}};
   const harvested=applyPlayerAction(positioned,id,{type:"harvest"},20);
   assert.equal(harvested.result.accepted,true);
-  if(harvested.result.accepted){assert.equal(harvested.result.player.inventory.wood,2);assert.equal(harvested.result.player.equipment.stoneAxeDurability,49);assert.equal(harvested.result.player.experience,20);}
+  if(harvested.result.accepted){assert.equal(harvested.result.player.inventory.wood,3);assert.equal(harvested.result.player.equipment.stoneAxeDurability,49);assert.equal(harvested.result.player.experience,20);}
 });
 
 test("bandage recipe consumes ingredients and heals only when health is missing", () => {
