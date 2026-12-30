@@ -23,15 +23,17 @@ The six MRS stages are planned as substantial engineering milestones and are dev
 
 ## Stage 3 — Runtime security and activation
 
-**Status: transaction and backup foundations implemented; actual sandbox/runtime pending.**
+**Status: activation-to-worker bridge implemented in code; secure production sandbox and live tick integration pending.**
 
 - Private checksum-protected backups of the authoritative world and MRS state.
 - `activeInstalled` snapshot of the last successfully activated mod set.
 - Activation coordinator with world-change detection, bounded adapter contracts, simulation-boundary activation, fingerprint verification and rollback hooks.
-- Added: a Rust/Wasmtime validator scaffold that checks mrs-wasm32-v1 imports and signatures, required exports, and the declared memory maximum without executing modules.
+- Added: a Rust/Wasmtime worker that compiles and validates modules, verifies the exact WASM SHA-256, instantiates one persistent guest per process, checks ABI version 1, and dispatches lifecycle operations 1–3 with a fresh 2,000,000 fuel budget per call.
+- Added: `MRSWasmtimeRuntime`, which resolves installed immutable package entrypoints, computes the module hash independently of the archive hash, starts version-scoped workers, validates/prepares/initializes the guest, retains prior runtime sets for rollback, and exposes deterministic tick dispatch results to the server coordinator.
+- Added: the activation bridge requires an injected simulation-boundary swap callback; there is no silent no-op activation.
 - Added: bounded TypeScript worker process supervision with one serialized request stream per mod, UUID correlation, request deadlines, bounded stderr, reduced child environment, no shell, process liveness checks, and forced termination after protocol/timeout/process faults.
 - Added: Rust framed worker mode compatible with the TypeScript IPC envelope, 2 MiB frame bounds, SHA-256 verification against the activated archive module hash, path confinement to a server-configured module root, Wasmtime compilation and ABI validation, prepared module identity binding, and bounded structured error responses.
-- Still required: guest instantiation and lifecycle dispatch, fuel and StoreLimits enforcement, deterministic host imports, OS-level sandbox/cgroups, worker replacement policy, concrete migration sandbox, live simulation tick-boundary integration, and failure-injection tests. The current worker can validate and prepare a module but explicitly rejects guest dispatch; mods still cannot execute.
+- Still required: functional capability-checked host imports (world read/commands/events/storage are still fail-closed stubs), StoreLimits/table limits, OS-level sandbox/cgroups, migration worker, actual command-output validation/application and persistence in the live tick queue, server startup wiring, and failure-injection tests. Guest code can execute deterministic WASM and return JSON, but its output is not yet committed to the authoritative world.
 
 ## Stage 4 — World and map modification
 
@@ -62,4 +64,4 @@ The six MRS stages are planned as substantial engineering milestones and are dev
 
 ## Readiness rule
 
-No MRS stage is declared production-ready until the relevant archive, database, runtime, recovery and multiplayer flows are tested together. Until Stage 3 has a real sandbox runtime, installed mods remain pending and are never represented as active.
+No MRS stage is declared production-ready until the relevant archive, database, runtime, recovery and multiplayer flows are tested together. Until the complete secure runtime and live simulation transaction are integrated and verified, installed mods remain pending and are never represented as production-ready.
