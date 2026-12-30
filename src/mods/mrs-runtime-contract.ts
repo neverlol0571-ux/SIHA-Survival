@@ -46,7 +46,7 @@ export type MRSModDescriptor = {
   author: string;
   description: string;
   gameApi: string;
-  runtime: "wasm32-wasi";
+  runtime: "mrs-wasm32-v1";
   entrypoint: string;
   contentHash: MRSHash;
   signature: {
@@ -159,7 +159,7 @@ export function validateMRSDescriptor(input: unknown): input is MRSModDescriptor
     if (!isString(input[key], key === "description" ? 2000 : 256)) return false;
   }
   if (!isSemVer(input.version) || !isSafePackagePath(input.entrypoint)) return false;
-  if (input.runtime !== "wasm32-wasi" || !isHash(input.contentHash)) return false;
+  if (input.runtime !== "mrs-wasm32-v1" || !isHash(input.contentHash)) return false;
   if (!isRecord(input.signature) || input.signature.algorithm !== "ed25519" ||
       !isString(input.signature.keyId, 128) || typeof input.signature.value !== "string" ||
       !/^[A-Za-z0-9+/=_-]{80,100}$/.test(input.signature.value)) return false;
