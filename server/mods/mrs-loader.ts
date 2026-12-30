@@ -239,6 +239,9 @@ export function verifyMRSArchive(archive: Buffer, trustedPublisherKeys: Readonly
   if (canonicalJson(parsed) !== manifestText) fail("manifest must use canonical JSON encoding");
   if (!validateMRSDescriptor(parsed)) fail("manifest schema validation failed");
   const descriptor = parsed as MRSModDescriptor;
+  const packagePaths = new Set(files.map(file => file.path));
+  if (!descriptor.entrypoint.endsWith(".wasm") || !packagePaths.has(descriptor.entrypoint)) fail("declared WASM entrypoint is missing from the archive");
+  if (descriptor.client.packagePath && !packagePaths.has(descriptor.client.packagePath)) fail("declared client package is missing from the archive");
   if (hashPayload(files) !== descriptor.contentHash) fail("payload SHA-256 mismatch");
   const publicKey = trustedPublisherKeys[descriptor.signature.keyId];
   if (!publicKey) fail("publisher key is not trusted");
