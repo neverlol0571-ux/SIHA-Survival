@@ -485,7 +485,7 @@ async function handleAuthenticatedMessage(
       try {
         await mutateSession(session, async () => {
           const serverTick = Math.max(session.world.tick + 1, Math.floor(Date.now() / 100));
-          const agedWorld = advanceSurvival(session.world, serverTick);
+          const agedWorld = advanceSurvival(session.world, serverTick, { hungerEnabled: session.config.survival.hungerEnabled, thirstEnabled: session.config.survival.thirstEnabled, regenerationMultiplier: session.config.survival.regenerationMultiplier });
           if (agedWorld.revision !== session.world.revision) {
             await saveWorldSnapshot(session.lobbyId, agedWorld);
             session.world = agedWorld;
