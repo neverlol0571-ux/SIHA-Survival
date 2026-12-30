@@ -59,3 +59,33 @@ export function validateServerConfig(value: unknown): value is ServerConfig {
   if (!["enabled","allowlistedOnly","requireClientPackages","allowWorldOverrides","allowRuleOverrides"].every(k=>bool(mods[k]))) return false;
   return true;
 }
+
+
+/** Sector dimensions are converted to deterministic world-grid dimensions.
+ * One sector is 128 simulation cells on each axis. */
+export const WORLD_CELLS_PER_SECTOR = 128;
+
+export function createServerWorldDimensions(config: ServerConfig): { width:number; depth:number } {
+  if (!validateServerConfig(config)) throw new Error("Invalid server configuration.");
+  return { width: config.map.sectorsX * WORLD_CELLS_PER_SECTOR, depth: config.map.sectorsZ * WORLD_CELLS_PER_SECTOR };
+}
+
+export function effectiveGatherAmount(baseAmount:number, resourceMultiplier:number):number {
+  if (!Number.isSafeInteger(baseAmount) || baseAmount < 0 || !intIn(resourceMultiplier,1,100)) throw new RangeError("Invalid gather amount or multiplier.");
+  return Math.min(99_999, baseAmount * resourceMultiplier);
+}
+
+export function effectiveRecyclerOutput(baseAmount:number, recyclerMultiplier:number, componentMultiplier:number):number {
+  if (!Number.isSafeInteger(baseAmount) || baseAmount < 0 || !intIn(recyclerMultiplier,1,100) || !intIn(componentMultiplier,1,100)) throw new RangeError("Invalid recycler inputs.");
+  return Math.min(99_999, baseAmount * recyclerMultiplier * componentMultiplier);
+}
+
+export function canDamagePlayer(attackerId:string, targetId:string, config:ServerConfig, sameTeam:boolean):boolean {
+  if (attackerId===targetId) return false;
+  if (sameTeam && (!config.combat.friendlyFire || !config.teams.friendlyFire)) return false;
+  return config.combat.pvp==="enabled";
+}
+
+export function isServerPlayerCapacityAvailable(currentPlayers:number, config:ServerConfig):boolean {
+  return Number.isSafeInteger(currentPlayers) && currentPlayers >= 0 && currentPlayers < config.maxPlayers;
+}
