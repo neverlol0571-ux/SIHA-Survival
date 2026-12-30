@@ -524,6 +524,19 @@ const httpServer = createServer((request, response) => {
     response.end(JSON.stringify({ error: "origin_not_allowed" }));
     return;
   }
+  if (request.url?.startsWith("/admin/") && origin) {
+    response.setHeader("access-control-allow-origin", origin);
+    response.setHeader("vary", "Origin");
+    if (request.method === "OPTIONS") {
+      response.writeHead(204, {
+        "access-control-allow-methods": "GET, POST, PATCH, DELETE, OPTIONS",
+        "access-control-allow-headers": "Authorization, Content-Type, X-MRS-Capabilities, X-MRS-Package-Id",
+        "access-control-max-age": "600",
+      });
+      response.end();
+      return;
+    }
+  }
   void handleMRSAdminRequest(request, response, {
     supabaseUrl: SUPABASE_URL!,
     publishableKey: SUPABASE_PUBLISHABLE_KEY!,
