@@ -5,6 +5,7 @@ import {
   applyPlayerAction,
   createSimulationWorld,
   advanceSurvival,
+  normalizePlayerInventory,
   type SimulationWorld,
 } from "../src/game/simulation";
 
@@ -148,4 +149,56 @@ test("campfire crafting consumes resources and creates a world structure", () =>
   assert.equal(result.result.accepted,true);
   assert.equal(Object.values(result.world.structures)[0]?.kind,"campfire");
   if(result.result.accepted){assert.equal(result.result.player.inventory.wood,0);assert.equal(result.result.player.inventory.stone,0);}
+});
+
+
+test("legacy inventory snapshots gain new item slots without losing old resources", () => {
+  assert.deepEqual(normalizePlayerInventory({wood:8,stone:2,berries:1}), {
+    wood:8,stone:2,berries:1,fiber:0,metal_fragments:0,scrap:0,bandages:0,
+  });
+});
+
+test("crafting creates durable tools and tools improve the matching harvest", () => {
+  const id="tool-user";
+  let world=addPlayer(createSimulationWorld("tools",712,64,64),id);
+  const p=world.players[id];
+  world={...world,players:{...world.players,[id]:{...p,inventory:{...p.inventory,wood:5,stone:3,fiber:2}}}};
+  const crafted=applyPlayerAction(world,id,{type:"craft_stone_axe"},10);
+  assert.equal(crafted.result.accepted,true);
+  if(!crafted.result.accepted)return;
+  assert.equal(crafted.result.player.equipment.stoneAxeDurability,50);
+  const tree=Object.values(crafted.world.resources).find(n=>n.kind==="wood");
+  assert.ok(tree);
+  const positioned={...crafted.world,players:{...crafted.world.players,[id]:{...crafted.result.player,position:{x:tree!.x,y:0,z:tree!.z},lastActionTick:10}}};
+  const harvested=applyPlayerAction(positioned,id,{type:"harvest"},20);
+  assert.equal(harvested.result.accepted,true);
+  if(harvested.result.accepted){assert.equal(harvested.result.player.inventory.wood,2);assert.equal(harvested.result.player.equipment.stoneAxeDurability,49);assert.equal(harvested.result.player.experience,20);}
+});
+
+test("bandage recipe consumes ingredients and heals only when health is missing", () => {
+  const id="medic";
+  let world=addPlayer(createSimulationWorld("medic",713,32,32),id);
+  const p=world.players[id];
+  world={...world,players:{...world.players,[id]:{...p,inventory:{...p.inventory,fiber:3,berries:2},health:60}}};
+  const crafted=applyPlayerAction(world,id,{type:"craft_bandage"},10);
+  assert.equal(crafted.result.accepted,true);
+  if(!crafted.result.accepted)return;
+  const used=applyPlayerAction(crafted.world,id,{type:"use_bandage"},20);
+  assert.equal(used.result.accepted,true);
+  if(used.result.accepted){assert.equal(used.result.player.health,95);assert.equal(used.result.player.inventory.bandages,0);}
+});
+
+test("starvation damage begins only after hunger or thirst reaches zero", () => {
+  const id="timing";
+  let world=addPlayer(createSimulationWorld("timing",714,32,32),id);
+  const p=world.players[id];
+  world={...world,players:{...world.players,[id]:{...p,hunger:1,thirst:100,health:100,lastSurvivalTick:0}}};
+  const before=advanceSurvival(world,599);
+  assert.equal(before.players[id].hunger,1);
+  assert.equal(before.players[id].health,100);
+  const depleted=advanceSurvival(world,600);
+  assert.equal(depleted.players[id].hunger,0);
+  assert.equal(depleted.players[id].health,100);
+  const after=advanceSurvival(depleted,700);
+  assert.equal(after.players[id].health,99);
 });
