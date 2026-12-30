@@ -46,7 +46,7 @@ A package is untrusted until archive limits, path safety, manifest schema, hashe
 
 Capabilities are granular. Examples include world generation/replacement, POI registration/replacement, individual rules domains, item/recipe/entity registration, events, namespaced storage, UI extensions and asset registration. The owner grants capabilities per mod. A mod cannot grant capabilities to itself or another mod.
 
-The security boundary is the host API: every call checks the active mod identity, granted capability, resource budget and current lifecycle state. The WebAssembly runtime has no ambient filesystem, process, secret, Supabase key, arbitrary socket or host shell access. Network access, if ever introduced, must be a separate explicit capability with domain allowlisting and server-side policy.
+The security boundary is the host API: every call checks the active mod identity, granted capability, resource budget and current lifecycle state. The WebAssembly runtime has no ambient filesystem, process, secret, Supabase key, arbitrary socket or host shell access. MRS v2 uses the restricted mrs-wasm32-v1 ABI described in MRS_WASM_ABI.md. It does not link WASI; only fixed-signature functions from mrs_host_v1 may be imported. The embedded host is planned in Rust with Wasmtime, not Node's built-in WASI. Network access, if ever introduced, must be a separate explicit capability with domain allowlisting and server-side policy.
 
 ## Full-conversion model
 
