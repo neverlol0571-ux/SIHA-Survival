@@ -1,7 +1,7 @@
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
 use std::{env, path::Path};
-use wasmtime::{Config, Engine, ExternType, FuncType, Module, ValType};
+use wasmtime::{Config, Engine, ExternType, FuncType, Module};
 
 const MAX_MODULE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_MEMORY_PAGES: u64 = 2048; // 128 MiB at 64 KiB/page
@@ -45,8 +45,8 @@ fn expected_export(name: &str, function: &FuncType) -> bool {
 }
 
 fn validate(path: &Path) -> Result<ValidationReport> {
-    let metadata = std::fs::metadata(path).context("cannot read module metadata")?;
-    if !metadata.is_file() || metadata.len() == 0 || metadata.len() > MAX_MODULE_BYTES {
+    let metadata = std::fs::symlink_metadata(path).context("cannot read module metadata")?;
+    if !metadata.file_type().is_file() || metadata.file_type().is_symlink() || metadata.len() == 0 || metadata.len() > MAX_MODULE_BYTES {
         bail!("module file is empty, not regular, or exceeds 32 MiB");
     }
 
