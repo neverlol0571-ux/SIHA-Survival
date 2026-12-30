@@ -203,3 +203,32 @@ test("starvation damage begins only after hunger or thirst reaches zero", () => 
   const after=advanceSurvival(depleted,700);
   assert.equal(after.players[id].health,99);
 });
+
+
+test("drinking from a water source restores thirst and consumes source capacity",()=>{
+ const id="water-player";let world=addPlayer(createSimulationWorld("water",918,64,64),id);
+ const source=Object.values(world.waterSources)[0];assert.ok(source);
+ const player=world.players[id];
+ world={...world,waterSources:{[source!.x+","+source!.z]:source!},players:{...world.players,[id]:{...player,position:{x:source!.x,y:0,z:source!.z},thirst:40}}};
+ const result=applyPlayerAction(world,id,{type:"drink_water"},10);
+ assert.equal(result.result.accepted,true);
+ if(result.result.accepted){assert.equal(result.result.player.thirst,75);assert.equal(result.world.waterSources[source!.x+","+source!.z].remaining,source!.remaining-1);}
+});
+
+test("wooden chest deposits and withdraws resources atomically and is owner-only",()=>{
+ const id="chest-owner";let world=addPlayer(createSimulationWorld("chest",919,64,64),id);
+ const p=world.players[id];const cell=p.position.x+","+p.position.z;
+ world={...world,players:{...world.players,[id]:{...p,inventory:{...p.inventory,wood:20,stone:10}}}};
+ const built=applyPlayerAction(world,id,{type:"build_chest"},10);assert.equal(built.result.accepted,true);if(!built.result.accepted)return;
+ const deposited=applyPlayerAction(built.world,id,{type:"deposit_item",item:"wood",amount:10},20);assert.equal(deposited.result.accepted,true);if(!deposited.result.accepted)return;
+ assert.equal(deposited.result.player.inventory.wood,3);
+ assert.equal(deposited.world.storageContainers[cell].inventory.wood,10);
+ const taken=applyPlayerAction(deposited.world,id,{type:"withdraw_item",item:"wood",amount:4},30);assert.equal(taken.result.accepted,true);if(taken.result.accepted){assert.equal(taken.result.player.inventory.wood,7);assert.equal(taken.world.storageContainers[cell].inventory.wood,6);}
+ const intruder=addPlayer(taken.world,"intruder");const denied=applyPlayerAction(intruder,"intruder",{type:"withdraw_item",item:"wood",amount:1},40);assert.equal(denied.result.accepted,false);if(!denied.result.accepted)assert.equal(denied.result.code,"NOT_CONTAINER_OWNER");
+});
+
+test("storage rejects over-capacity deposits without changing either inventory",()=>{
+ const id="chest-full";let world=addPlayer(createSimulationWorld("chest-full",920,64,64),id);const p=world.players[id],cell=p.position.x+","+p.position.z;
+ world={...world,players:{...world.players,[id]:{...p,inventory:{...p.inventory,wood:999}}},storageContainers:{[cell]:{id:"chest-"+cell,kind:"wooden_chest",x:p.position.x,z:p.position.z,ownerId:id,inventory:{...emptyInventory(),stone:299},capacity:300}}};
+ const result=applyPlayerAction(world,id,{type:"deposit_item",item:"wood",amount:2},10);assert.equal(result.result.accepted,false);assert.equal(result.world.players[id].inventory.wood,999);
+});
