@@ -2,7 +2,7 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, env, fs::File, io::{self, Read, Write}, path::{Path, PathBuf}};
-use wasmtime::{Config, Engine, ExternType, FuncType, Module};
+use wasmtime::{Config, Engine, ExternType, FuncType, Linker, Module, Store};
 
 const MAX_MODULE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_MEMORY_PAGES: u64 = 2048;
@@ -37,7 +37,7 @@ struct WorkerResponse {
 }
 #[derive(Serialize)]
 struct WorkerError { code: &'static str, message: String }
-struct WorkerState { module: Option<Module>, hash: Option<String>, server: Option<String>, mod_id: Option<String> }
+struct WorkerState { module: Option<Module>, engine: Option<Engine>, hash: Option<String>, server: Option<String>, mod_id: Option<String> }
 
 fn signature(f: &FuncType, params: &[&str], results: &[&str]) -> bool {
     let p: Vec<String> = f.params().iter().map(|v| format!("{v:?}")).collect();
@@ -67,7 +67,7 @@ fn make_engine() -> Result<Engine> {
         .wasm_memory64(false).wasm_multi_memory(false).wasm_relaxed_simd(false);
     Engine::new(&c).context("cannot initialize Wasmtime")
 }
-fn validate(path: &Path) -> Result<(ValidationReport, Module)> {
+fn validate(path: &Path) -> Result<(ValidationReport, Module, Engine)> {
     let meta = std::fs::symlink_metadata(path)?;
     if !meta.file_type().is_file() || meta.file_type().is_symlink() || meta.len()==0 || meta.len()>MAX_MODULE_BYTES {
         bail!("module must be a regular non-empty file no larger than 32 MiB");
@@ -105,7 +105,7 @@ fn validate(path: &Path) -> Result<(ValidationReport, Module)> {
     Ok((ValidationReport { valid:true,abi:"mrs-wasm32-v1",imports,exports:exports.len(),memory_max_bytes,
         fuel_metering_enabled:true,max_wasm_stack_bytes:512*1024,memory64_enabled:false,
         multi_memory_enabled:false,relaxed_simd_enabled:false,
-        message:"module structure accepted; guest code has not been executed".into() },module))
+        message:"module structure accepted; guest code has not been executed".into() },module,engine))
 }
 fn resolve_module(root:&Path, raw:&str)->Result<PathBuf>{
     let root=root.canonicalize().context("module root unavailable")?;
@@ -128,6 +128,50 @@ fn reply(id:String,result:Result<serde_json::Value>)->WorkerResponse{
         Err(e)=>WorkerResponse{protocol:"mrs-worker-ipc-v1",request_id:id,ok:false,result:None,error:Some(WorkerError{code:"MRS_WORKER_OPERATION_FAILED",message:format!("{e:#}").chars().take(512).collect()})}
     }
 }
+fn execute_guest(engine: &Engine, module: &Module, operation: i32, input: &[u8]) -> Result<serde_json::Value> {
+    if input.len() > MAX_FRAME_BYTES { bail!("guest input exceeds 2 MiB"); }
+    let mut linker = Linker::new(engine);
+    linker.func_wrap("mrs_host_v1", "log", |_level: i32, _ptr: i32, _len: i32| -> i32 { 0 })?;
+    linker.func_wrap("mrs_host_v1", "world_read", |_qp: i32, _ql: i32, _op: i32, _cap: i32| -> i32 { -6 })?;
+    linker.func_wrap("mrs_host_v1", "world_command", |_ptr: i32, _len: i32| -> i32 { -6 })?;
+    linker.func_wrap("mrs_host_v1", "event_publish", |_ptr: i32, _len: i32| -> i32 { -6 })?;
+    linker.func_wrap("mrs_host_v1", "storage_get", |_kp: i32, _kl: i32, _op: i32, _cap: i32| -> i32 { -6 })?;
+    linker.func_wrap("mrs_host_v1", "storage_set", |_kp: i32, _kl: i32, _vp: i32, _vl: i32| -> i32 { -6 })?;
+
+    let mut store = Store::new(engine, ());
+    store.set_fuel(2_000_000)?;
+    let instance = linker.instantiate(&mut store, module).context("cannot instantiate MRS guest")?;
+    let version = instance.get_typed_func::<(), i32>(&mut store, "mrs_abi_version")?;
+    if version.call(&mut store)? != 1 { bail!("guest reports an unsupported MRS ABI version"); }
+    let memory = instance.get_memory(&mut store, "memory").context("guest memory export missing")?;
+    let alloc = instance.get_typed_func::<i32, i32>(&mut store, "mrs_alloc")?;
+    let free = instance.get_typed_func::<(i32, i32), ()>(&mut store, "mrs_free")?;
+    let dispatch = instance.get_typed_func::<(i32, i32, i32), i64>(&mut store, "mrs_dispatch")?;
+    let input_len = i32::try_from(input.len()).context("input length overflow")?;
+    let input_ptr = alloc.call(&mut store, input_len)?;
+    if input_ptr < 0 { bail!("guest rejected input allocation"); }
+    let input_start = input_ptr as usize;
+    let input_end = input_start.checked_add(input.len()).context("input pointer overflow")?;
+    if input_end > memory.data_size(&store) { bail!("guest input allocation is outside linear memory"); }
+    memory.write(&mut store, input_start, input).context("cannot write guest input")?;
+    let packed_result = dispatch.call(&mut store, (operation, input_ptr, input_len));
+    let input_free_result = free.call(&mut store, (input_ptr, input_len));
+    let packed = packed_result?;
+    input_free_result?;
+    let packed = packed as u64;
+    let output_ptr = (packed >> 32) as u32 as usize;
+    let output_len = packed as u32 as usize;
+    if output_len == 0 { return Ok(serde_json::Value::Null); }
+    if output_len > MAX_FRAME_BYTES { bail!("guest output exceeds 2 MiB"); }
+    let output_end = output_ptr.checked_add(output_len).context("output pointer overflow")?;
+    if output_end > memory.data_size(&store) { bail!("guest output is outside linear memory"); }
+    let mut bytes = vec![0u8; output_len];
+    memory.read(&store, output_ptr, &mut bytes).context("cannot read guest output")?;
+    free.call(&mut store, (output_ptr as i32, output_len as i32)).context("cannot free guest output")?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).context("guest output is not valid UTF-8 JSON")?;
+    if !value.is_object() && !value.is_null() { bail!("guest output must be a JSON object or null"); }
+    Ok(value)
+}
 fn handle(req:WorkerRequest,root:&Path,state:&mut WorkerState)->(WorkerResponse,bool){
     let id=req.request_id.clone();
     let result=(||->Result<serde_json::Value>{
@@ -139,19 +183,26 @@ fn handle(req:WorkerRequest,root:&Path,state:&mut WorkerState)->(WorkerResponse,
                 let path=resolve_module(root,raw)?;
                 let hash=hash_file(&path)?;
                 if !hash.eq_ignore_ascii_case(&req.expected_module_sha256){bail!("module SHA-256 mismatch");}
-                let (report,module)=validate(&path)?;
+                let (report,module,engine)=validate(&path)?;
                 let preparing=req.operation=="prepare";
-                if preparing{state.module=Some(module);state.hash=Some(hash.clone());state.server=Some(req.server_id);state.mod_id=Some(req.mod_id);}
+                if preparing{state.module=Some(module);state.engine=Some(engine);state.hash=Some(hash.clone());state.server=Some(req.server_id);state.mod_id=Some(req.mod_id);}
                 Ok(serde_json::json!({"valid":report.valid,"abi":report.abi,"imports":report.imports,
                     "exports":report.exports,"memory_max_bytes":report.memory_max_bytes,"module_sha256":hash,
-                    "prepared":preparing,"execution_available":false,"message":report.message}))
+                    "prepared":preparing,"execution_available":true,"message":report.message}))
             }
             "dispatch"=>{
                 if state.module.is_none() || state.hash.as_deref()!=Some(req.expected_module_sha256.as_str()) ||
                     state.server.as_deref()!=Some(req.server_id.as_str()) || state.mod_id.as_deref()!=Some(req.mod_id.as_str()) {
                     bail!("matching prepared module not found");
                 }
-                bail!("guest dispatch disabled: deterministic host ABI, StoreLimits and tick transaction are not implemented");
+                let operation_id = req.payload.get("operation_id").and_then(|v| v.as_i64())
+                    .and_then(|v| i32::try_from(v).ok()).context("payload.operation_id must be an i32")?;
+                if !(1..=3).contains(&operation_id) { bail!("operation is not available in a live worker"); }
+                let input = req.payload.get("input").cloned().unwrap_or_else(|| serde_json::json!({}));
+                let bytes = serde_json::to_vec(&input)?;
+                let engine = state.engine.as_ref().context("prepared Wasmtime engine missing")?;
+                let module = state.module.as_ref().context("prepared Wasmtime module missing")?;
+                execute_guest(engine, module, operation_id, &bytes)
             }
             "shutdown"=>Ok(serde_json::json!({"stopped":true})),
             _=>bail!("unknown worker operation")
@@ -167,7 +218,7 @@ fn write_frame(out:&mut impl Write,r:&WorkerResponse)->Result<()>{
 }
 fn worker(root:&Path)->Result<()>{
     let stdin=io::stdin();let mut input=stdin.lock();let stdout=io::stdout();let mut output=stdout.lock();
-    let mut state=WorkerState{module:None,hash:None,server:None,mod_id:None};
+    let mut state=WorkerState{module:None,engine:None,hash:None,server:None,mod_id:None};
     loop{
         let mut header=[0u8;4];
         match input.read_exact(&mut header){Ok(())=>{},Err(e) if e.kind()==io::ErrorKind::UnexpectedEof=>return Ok(()),Err(e)=>return Err(e.into())}
@@ -180,7 +231,7 @@ fn worker(root:&Path)->Result<()>{
 fn main(){
     let args:Vec<String>=env::args().collect();
     let result=match args.get(1).map(String::as_str){
-        Some("validate") if args.len()==3=>validate(Path::new(&args[2])).map(|(r,_)|serde_json::to_string(&r).expect("serialize report")),
+        Some("validate") if args.len()==3=>validate(Path::new(&args[2])).map(|(r,_,_)|serde_json::to_string(&r).expect("serialize report")),
         Some("worker") if args.len()==3=>worker(Path::new(&args[2])).map(|_|String::new()),
         _=>bail!("usage: mrs-wasm-host validate <module.wasm> | worker <private-module-root>")
     };
