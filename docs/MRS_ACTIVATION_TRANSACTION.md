@@ -1,6 +1,6 @@
 # MRS activation transaction
 
-`server/mods/mrs-activation.ts` defines the server-side activation coordinator. It does not execute WASM itself. A concrete `MRSRuntimeHost` must be supplied by a hardened WASM engine integration; without one, activation cannot proceed.
+`server/mods/mrs-activation.ts` defines the server-side activation coordinator. It does not execute WASM itself. `server/mods/mrs-wasmtime-runtime.ts` now supplies the concrete worker lifecycle bridge for `MRSRuntimeHost`. It requires an injected simulation-boundary callback; without a real callback, activation cannot proceed.
 
 ## Transaction order
 
@@ -21,9 +21,11 @@ Removed package directories are retained in quarantine with a name tied to the p
 
 ## Not yet implemented
 
-- A concrete hardened WASM engine/runtime host. Node's plain WebAssembly API is not treated as a security sandbox.
+- Functional capability-checked host imports for world read, command submission, events and namespaced storage. Current imports remain fail-closed stubs.
+- Live tick dispatch integration: pass guest output through `mrs-command-gateway.ts`, stage complete per-mod batches, apply with `mrs-simulation-adapter.ts`, persist before broadcast, and discard all commands from a failed mod tick.
+- OS-level worker sandbox profile and Wasmtime StoreLimits/table limits.
 - A bounded migration execution engine that verifies declared migration files and runs them in isolation.
-- A simulation tick-boundary activation adapter wired to live game sessions.
+- The simulation tick-boundary activation callback wired to live game sessions and the `dispatchTick` results wired to the authoritative tick transaction.
 - A public owner activation/rollback route and a distributed lock for multiple server processes.
 - Automated end-to-end tests for failure injection and recovery.
 
