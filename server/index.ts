@@ -26,6 +26,7 @@ const MAX_PAYLOAD = 64 * 1024;
 const MAX_MESSAGES_PER_SECOND = 30;
 const AUTH_TIMEOUT_MS = 5_000;
 const REVALIDATE_AUTH_MS = 10 * 60 * 1_000;
+const UPSTREAM_HEALTH_CHECK_MS = 15_000;
 
 if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY || !SUPABASE_SERVICE_ROLE_KEY) {
   throw new Error("SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and server-only SUPABASE_SERVICE_ROLE_KEY are required.");
@@ -219,7 +220,9 @@ function broadcast(session: Session, kind: MessageKind, payload: Record<string, 
   for (const peer of session.peers) send(peer, kind, payload, session.lobbyId);
 }
 
+let upstreamAvailable = true;
 function disconnectAllSessionsForUpstreamFailure(): void {
+  upstreamAvailable = false;
   for (const session of sessions.values()) {
     for (const peer of [...session.peers]) {
       closeWithError(peer, "UPSTREAM_UNAVAILABLE", "Игровой сервер потерял связь с облачным хранилищем. Игровая сессия завершена.", 1012);
@@ -533,11 +536,23 @@ httpServer.on("upgrade", (request: IncomingMessage, socket, head) => {
 
 webSocketServer.on("connection", onConnection);
 
+const upstreamHealthTimer = setInterval(async () => {
+  if (sessions.size === 0) return;
+  const { error } = await persistenceClient.from("game_lobbies").select("id").limit(1);
+  if (error) {
+    if (upstreamAvailable) disconnectAllSessionsForUpstreamFailure();
+    return;
+  }
+  upstreamAvailable = true;
+}, UPSTREAM_HEALTH_CHECK_MS);
+upstreamHealthTimer.unref();
+
 httpServer.listen(PORT, "0.0.0.0", () => {
   console.log(`SIHA game server listening on :${PORT} (protocol v1)`);
 });
 
 function shutdown(): void {
+  clearInterval(upstreamHealthTimer);
   for (const session of sessions.values()) {
     for (const peer of session.peers) peer.close(1001, "Server shutting down");
   }
