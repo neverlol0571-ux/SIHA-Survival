@@ -312,3 +312,14 @@ test("configured regeneration restores health only while survival needs are met"
  const noRegen=advanceSurvival(starving,500,{hungerEnabled:true,thirstEnabled:true,regenerationMultiplier:10});
  assert.equal(noRegen.players[id].health,85);
 });
+
+
+test("server day and night clock follows configured real-time lengths",async()=>{
+ const {DEFAULT_SERVER_CONFIG,getWorldClock}=await import("../src/game/server-config");
+ const config={...DEFAULT_SERVER_CONFIG,survival:{...DEFAULT_SERVER_CONFIG.survival,dayLengthMinutes:10,nightLengthMinutes:5}};
+ assert.deepEqual(getWorldClock(0,config),{day:1,phase:"day",phaseProgress:0,cycleProgress:0,elapsedGameTicks:0});
+ assert.equal(getWorldClock(6000,config).phase,"night");
+ assert.equal(getWorldClock(9000,config).day,2);
+ assert.equal(getWorldClock(9000,config).phase,"day");
+ assert.throws(()=>getWorldClock(-1,config));
+});
