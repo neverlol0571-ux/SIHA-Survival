@@ -1,0 +1,278 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://siha-survival.invalid/schemas/mrs-manifest-v2.schema.json",
+  "title": "MineReal_Studio MRS package manifest v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "formatVersion",
+    "id",
+    "name",
+    "version",
+    "author",
+    "description",
+    "gameApi",
+    "runtime",
+    "entrypoint",
+    "contentHash",
+    "signature",
+    "requestedCapabilities",
+    "dependencies",
+    "conflicts",
+    "loadAfter",
+    "loadPriority",
+    "server",
+    "client",
+    "world",
+    "overrides"
+  ],
+  "properties": {
+    "format": {
+      "const": "MRS"
+    },
+    "formatVersion": {
+      "const": 2
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$",
+      "maxLength": 64
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+    },
+    "author": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000
+    },
+    "gameApi": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "runtime": {
+      "const": "wasm32-wasi"
+    },
+    "entrypoint": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!.*(^|/)\\.\\.?(/|$))[^\\u0000]+$"
+    },
+    "contentHash": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "signature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "algorithm",
+        "keyId",
+        "value"
+      ],
+      "properties": {
+        "algorithm": {
+          "const": "ed25519"
+        },
+        "keyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "value": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+/=_-]{80,100}$"
+        }
+      }
+    },
+    "requestedCapabilities": {
+      "type": "array",
+      "uniqueItems": true,
+      "maxItems": 64,
+      "items": {
+        "enum": [
+          "world.read",
+          "world.generate",
+          "world.replace",
+          "poi.register",
+          "poi.replace",
+          "rules.read",
+          "rules.override.economy",
+          "rules.override.survival",
+          "rules.override.combat",
+          "rules.override.building",
+          "rules.override.progression",
+          "rules.override.wipe",
+          "items.register",
+          "recipes.register",
+          "entities.register",
+          "events.subscribe",
+          "events.publish",
+          "storage.namespace",
+          "ui.extension",
+          "assets.register"
+        ]
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "maxItems": 128,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "versionRange"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$"
+          },
+          "versionRange": {
+            "type": "string",
+            "pattern": "^(\\^)?(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+          },
+          "optional": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "conflicts": {
+      "type": "array",
+      "maxItems": 128,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$"
+      }
+    },
+    "loadAfter": {
+      "type": "array",
+      "maxItems": 128,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$"
+      }
+    },
+    "loadPriority": {
+      "type": "integer",
+      "minimum": -1000,
+      "maximum": 1000
+    },
+    "server": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "required",
+        "minimumVersion"
+      ],
+      "properties": {
+        "required": {
+          "type": "boolean"
+        },
+        "minimumVersion": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+        },
+        "maximumVersion": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+        }
+      }
+    },
+    "client": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "required",
+        "exactVersion"
+      ],
+      "properties": {
+        "required": {
+          "type": "boolean"
+        },
+        "packagePath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^(?!/)(?![A-Za-z]:)(?!.*\\\\)(?!.*(^|/)\\.\\.?(/|$))[^\\u0000]+$"
+        },
+        "exactVersion": {
+          "type": "boolean"
+        }
+      }
+    },
+    "world": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "providesCustomGenerator",
+        "providesCustomMap",
+        "providesPoi"
+      ],
+      "properties": {
+        "providesCustomGenerator": {
+          "type": "boolean"
+        },
+        "providesCustomMap": {
+          "type": "boolean"
+        },
+        "providesPoi": {
+          "type": "boolean"
+        },
+        "migrationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    },
+    "overrides": {
+      "type": "array",
+      "maxItems": 512,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "value",
+          "priority",
+          "requiresOwnerApproval"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "value": {},
+          "priority": {
+            "type": "integer",
+            "minimum": -1000,
+            "maximum": 1000
+          },
+          "requiresOwnerApproval": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}
