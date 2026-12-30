@@ -18,6 +18,7 @@ export type MRSWorkerIdentity = {
 export type MRSWorkerSupervisorOptions = {
   executablePath: string;
   privateWorkingDirectory: string;
+  moduleRoot: string;
   requestTimeoutMs?: number;
   operationTimeoutsMs?: Partial<Record<MRSWorkerOperation, number>>;
   shutdownGraceMs?: number;
@@ -62,7 +63,7 @@ export class MRSWorkerProcess {
         !/^[0-9a-f]{64}$/i.test(identity.moduleSha256)) {
       throw new Error("Invalid MRS worker identity.");
     }
-    if (!path.isAbsolute(options.executablePath) || !path.isAbsolute(options.privateWorkingDirectory)) {
+    if (!path.isAbsolute(options.executablePath) || !path.isAbsolute(options.privateWorkingDirectory) || !path.isAbsolute(options.moduleRoot)) {
       throw new Error("MRS worker executable and private working directory must be absolute paths.");
     }
     this.timeoutMs = options.requestTimeoutMs ?? 250;
@@ -90,7 +91,7 @@ export class MRSWorkerProcess {
       if (this.isRunning) return;
       throw this.poisoned ?? new MRSWorkerFailure("MRS worker cannot be restarted in place.", "WORKER_EXITED");
     }
-    const child = spawn(this.options.executablePath, ["worker"], {
+    const child = spawn(this.options.executablePath, ["worker", this.options.moduleRoot], {
       cwd: this.options.privateWorkingDirectory,
       env: {
         PATH: process.env.PATH ?? "",
