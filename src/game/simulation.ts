@@ -26,7 +26,7 @@ export type PlayerState = {
   playerId: string; position: WorldPoint; inventory: PlayerInventory; shelters: number;
   health: number; hunger: number; thirst: number; alive: boolean; deaths: number;
   respawnAtTick: number | null; lastActionTick: number; lastSurvivalTick: number;
-  hungerTickRemainder: number; thirstTickRemainder: number; healthTickRemainder: number;
+  hungerTickRemainder: number; thirstTickRemainder: number; healthTickRemainder: number; healthRegenTickRemainder?: number;
   equipment: PlayerEquipment; experience: number; level: number;
 };
 export type ResourceNode = { id: string; kind: ResourceKind; x: number; z: number; remaining: number };
@@ -79,7 +79,7 @@ export function addPlayer(world: SimulationWorld, playerId: string): SimulationW
     playerId, position:{x:Math.floor(world.width/2),y:0,z:Math.floor(world.depth/2)},
     inventory:emptyInventory(), equipment:{stoneAxeDurability:0,stonePickaxeDurability:0}, experience:0,level:1, shelters:0, health:100,hunger:100,thirst:100,
     alive:true,deaths:0,respawnAtTick:null,lastActionTick:-100,lastSurvivalTick:world.tick,
-    hungerTickRemainder:0,thirstTickRemainder:0,healthTickRemainder:0,
+    hungerTickRemainder:0,thirstTickRemainder:0,healthTickRemainder:0,healthRegenTickRemainder:0,
   }};
   return {...world,players,revision:world.revision+1};
 }
@@ -91,26 +91,46 @@ function dropInventory(world: SimulationWorld, player: PlayerState, tick: number
   return {player:{...player,inventory:emptyInventory()},bags:{...world.droppedBags,[id]:bag}};
 }
 /** Advance needs only from trusted server ticks; clients cannot submit vitals. */
-export function advanceSurvival(world: SimulationWorld, serverTick: number): SimulationWorld {
+export type SurvivalSimulationRules = {
+  hungerEnabled?: boolean;
+  thirstEnabled?: boolean;
+  regenerationMultiplier?: number;
+};
+
+/** Advance needs only from trusted server ticks; clients cannot submit vitals. */
+export function advanceSurvival(world: SimulationWorld, serverTick: number, rules: SurvivalSimulationRules = {}): SimulationWorld {
   if (!Number.isSafeInteger(serverTick) || serverTick <= world.tick) return world;
+  const hungerEnabled = rules.hungerEnabled ?? true;
+  const thirstEnabled = rules.thirstEnabled ?? true;
+  const regenerationMultiplier = Number.isFinite(rules.regenerationMultiplier)
+    ? Math.max(0, Math.min(10, rules.regenerationMultiplier!)) : 0;
   let changed = false;
   const players = {...world.players}, droppedBags = {...(world.droppedBags ?? {})};
   for (const [id, current] of Object.entries(world.players)) {
     if (!current.alive) continue;
     const elapsed = Math.max(0,serverTick-(current.lastSurvivalTick ?? world.tick));
     if (elapsed < 1) continue;
-    const hTicks=(current.hungerTickRemainder??0)+elapsed, tTicks=(current.thirstTickRemainder??0)+elapsed;
-    const hunger=Math.max(0,current.hunger-Math.floor(hTicks/600));
-    const thirst=Math.max(0,current.thirst-Math.floor(tTicks/400));
-    const hungerUntilZero=current.hunger===0?0:Math.max(0,current.hunger*600-(current.hungerTickRemainder??0));
-    const thirstUntilZero=current.thirst===0?0:Math.max(0,current.thirst*400-(current.thirstTickRemainder??0));
-    const starvationStartsAt=Math.min(hungerUntilZero,thirstUntilZero);
-    const starvingElapsed=Math.max(0,elapsed-starvationStartsAt);
-    const starving=hunger===0||thirst===0;
-    const healthTicks=starving?(current.healthTickRemainder??0)+starvingElapsed:0;
-    const health=Math.max(0,current.health-(starving?Math.floor(healthTicks/100):0));
+    const hTicks = hungerEnabled ? (current.hungerTickRemainder??0)+elapsed : 0;
+    const tTicks = thirstEnabled ? (current.thirstTickRemainder??0)+elapsed : 0;
+    const hunger = hungerEnabled ? Math.max(0,current.hunger-Math.floor(hTicks/600)) : 100;
+    const thirst = thirstEnabled ? Math.max(0,current.thirst-Math.floor(tTicks/400)) : 100;
+    const hungerUntilZero = !hungerEnabled || current.hunger===0 ? Number.POSITIVE_INFINITY : Math.max(0,current.hunger*600-(current.hungerTickRemainder??0));
+    const thirstUntilZero = !thirstEnabled || current.thirst===0 ? Number.POSITIVE_INFINITY : Math.max(0,current.thirst*400-(current.thirstTickRemainder??0));
+    const starvationStartsAt = Math.min(hungerUntilZero,thirstUntilZero);
+    const starvingElapsed = Math.max(0,elapsed-starvationStartsAt);
+    const starving = (hungerEnabled && hunger===0)||(thirstEnabled && thirst===0);
+    const healthTicks = starving ? (current.healthTickRemainder??0)+starvingElapsed : 0;
+    const starvationDamage = starving ? Math.floor(healthTicks/100) : 0;
+    const regenTicks = !starving && regenerationMultiplier>0 && current.health<100
+      ? (current.healthRegenTickRemainder??0)+elapsed : 0;
+    const regenInterval = regenerationMultiplier>0 ? Math.max(1,Math.round(500/regenerationMultiplier)) : Number.POSITIVE_INFINITY;
+    const regeneration = regenInterval===Number.POSITIVE_INFINITY ? 0 : Math.floor(regenTicks/regenInterval);
+    const health = Math.max(0,Math.min(100,current.health-starvationDamage+regeneration));
     let next:PlayerState={...current,hunger,thirst,health,lastSurvivalTick:serverTick,
-      hungerTickRemainder:hTicks%600,thirstTickRemainder:tTicks%400,healthTickRemainder:starving?healthTicks%100:0};
+      hungerTickRemainder:hungerEnabled?hTicks%600:0,
+      thirstTickRemainder:thirstEnabled?tTicks%400:0,
+      healthTickRemainder:starving?healthTicks%100:0,
+      healthRegenTickRemainder:!starving&&regenerationMultiplier>0?regenTicks%regenInterval:0};
     if(health===0){
       const dropped=dropInventory({...world,droppedBags},next,serverTick);
       next={...dropped.player,alive:false,deaths:current.deaths+1,respawnAtTick:serverTick+50};
@@ -120,6 +140,7 @@ export function advanceSurvival(world: SimulationWorld, serverTick: number): Sim
   }
   return {...world,tick:serverTick,revision:changed?world.revision+1:world.revision,players,droppedBags};
 }
+
 export function applyPlayerAction(world:SimulationWorld,playerId:string,action:PlayerAction,serverTick:number):{world:SimulationWorld;result:ActionResult}{
   const player=world.players[playerId];
   if(!player)return{world,result:{accepted:false,code:"PLAYER_NOT_FOUND",revision:world.revision}};
