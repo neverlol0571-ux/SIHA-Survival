@@ -147,9 +147,16 @@ function parseZip(archive: Buffer): MRSVerifiedFile[] {
     const localMethod = archive.readUInt16LE(offset + 8);
     const nameLength = archive.readUInt16LE(offset + 26);
     const extraLength = archive.readUInt16LE(offset + 28);
+    const localCrc = archive.readUInt32LE(offset + 14);
+    const localCompressed = archive.readUInt32LE(offset + 18);
+    const localExpanded = archive.readUInt32LE(offset + 22);
     const dataStart = offset + 30 + nameLength + extraLength;
     const dataEnd = dataStart + record.compressed;
     if (dataEnd > centralOffset || localFlags !== record.flags || localMethod !== record.method) fail("local and central headers disagree");
+    if ((record.flags & 8) === 0 && (localCrc !== record.crc || localCompressed !== record.compressed || localExpanded !== record.expanded)) fail("local sizes or checksum disagree with central directory");
+    if ((record.flags & 8) !== 0 &&
+        ![0, record.crc].includes(localCrc) || (record.flags & 8) !== 0 &&
+        (!([0, record.compressed].includes(localCompressed) && [0, record.expanded].includes(localExpanded)))) fail("invalid data-descriptor local header");
     const localExtraStart = offset + 30 + nameLength;
     for (let p = localExtraStart; p < dataStart;) {
       if (p + 4 > dataStart) fail("malformed local ZIP extra field");
@@ -159,7 +166,16 @@ function parseZip(archive: Buffer): MRSVerifiedFile[] {
       if (id === 0x0001) fail("local ZIP64 extra field is forbidden");
       p += 4 + size;
     }
-    occupiedRanges.push({ start: offset, end: dataEnd });
+    let localRecordEnd = dataEnd;
+    if ((record.flags & 8) !== 0) {
+      let descriptorStart = dataEnd;
+      if (descriptorStart + 4 <= centralOffset && archive.readUInt32LE(descriptorStart) === 0x08074b50) descriptorStart += 4;
+      if (descriptorStart + 12 > centralOffset || archive.readUInt32LE(descriptorStart) !== record.crc ||
+          archive.readUInt32LE(descriptorStart + 4) !== record.compressed ||
+          archive.readUInt32LE(descriptorStart + 8) !== record.expanded) fail("invalid ZIP data descriptor");
+      localRecordEnd = descriptorStart + 12;
+    }
+    occupiedRanges.push({ start: offset, end: localRecordEnd });
     let localName: string;
     try { localName = utf8.decode(archive.subarray(offset + 30, offset + 30 + nameLength)); }
     catch { return fail("invalid local UTF-8 path"); }
@@ -169,7 +185,7 @@ function parseZip(archive: Buffer): MRSVerifiedFile[] {
     try {
       bytes = record.method === 0
         ? Buffer.from(compressedBytes)
-        : inflateRawSync(compressedBytes, { maxOutputLength: MRS_ARCHIVE_LIMITS.maxSingleFileBytes });
+        : inflateRawSync(compressedBytes, { maxOutputLength: Math.min(MRS_ARCHIVE_LIMITS.maxSingleFileBytes, record.expanded + 1) });
     } catch { return fail("invalid or oversized DEFLATE stream"); }
     if (bytes.length !== record.expanded || crc32(bytes) !== record.crc) fail("file size or CRC mismatch");
     if (record.kind === "directory") {
@@ -340,9 +356,10 @@ export async function installAndCommitMRSArchive(input: {
     actorIsOwner: input.actorIsOwner,
   });
   try {
+    if (input.operation.packageId !== result.installed.descriptor.id) fail("requested operation ID does not match the uploaded package");
     const plan = planMRSModChange(
       input.currentState,
-      { ...input.operation, packageId: result.installed.descriptor.id, archiveHash: result.archiveHash },
+      { ...input.operation, archiveHash: result.archiveHash },
       input.actorIsOwner,
       input.nowIso,
       result.installed,
