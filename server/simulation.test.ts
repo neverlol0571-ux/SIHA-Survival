@@ -344,7 +344,7 @@ test("harvesting the last unit schedules a deterministic resource respawn",()=>{
  let world=addPlayer(createSimulationWorld("gather-timer",552,64,64,1,4),id);
  const node=Object.values(world.resources).find(n=>n.kind==="wood"&&n.remaining===3);assert.ok(node);
  const cell=node!.x+","+node!.z;
- world={...world,players:{...world.players,[id]:{...world.players[id],position:{x:node!.x,y:0,z:node!.z,lastActionTick:0}}}};
+ world={...world,players:{...world.players,[id]:{...world.players[id],position:{x:node!.x,y:0,z:node!.z},lastActionTick:0}}};
  let result=applyPlayerAction(world,id,{type:"harvest"},5);assert.equal(result.result.accepted,true);
  if(!result.result.accepted)return;
  let current=result.world;
