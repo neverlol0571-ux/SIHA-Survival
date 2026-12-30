@@ -89,3 +89,10 @@ The lobby creation form currently exposes map X/Z sectors, gather multiplier, pl
 
 
 The owner configuration RPCs use PostgreSQL invoker security and rely on the existing authenticated owner UPDATE policy plus lobby-member SELECT policy. Database verification confirms both functions are not executable by `anon`, are executable by `authenticated`, and are not SECURITY DEFINER. Remaining advisor warnings concern older membership/owner helper RPCs and the intentionally policy-less server-only snapshot/MRS tables; they are not introduced by the server configuration RPCs.
+
+
+## Runtime survival and world clock
+
+The trusted server now applies the lobby's `survival.hungerEnabled`, `survival.thirstEnabled`, and `survival.regenerationMultiplier` values during both action-driven and periodic world ticks. Disabled needs are held at 100 and cannot trigger starvation; enabled needs continue using server-owned elapsed ticks. Regeneration is applied only while the player is not starving, is capped at 100 health, and scales with the configured multiplier. Starvation damage still starts only after an enabled need reaches zero; the regression tests cover an already-empty meter as well as the exact depletion boundary.
+
+The server snapshot now includes `world_time`, derived from the authoritative 100 ms server tick and the configured day/night lengths. It reports day number, day/night phase, phase progress and cycle progress. This is a server-side clock contract; a client visual transition or lighting renderer is not implemented yet. Temperature simulation and configurable environmental damage are also not wired to gameplay at this milestone.
