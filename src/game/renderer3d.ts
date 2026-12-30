@@ -54,7 +54,8 @@ export class FirstPersonRenderer {
     this.camera.position.set(0,1.68,0);
     this.scene.add(new THREE.HemisphereLight(0xc9e4ff,0x35402c,2.1));
     const sun=new THREE.DirectionalLight(0xffe0b0,2.2);sun.position.set(-25,40,18);this.scene.add(sun);
-    this.scene.add(this.terrain,this.actors);\n    this.camera.add(this.viewModel);this.buildViewModel();
+    this.scene.add(this.terrain,this.actors);
+    this.camera.add(this.viewModel);this.buildViewModel();
     this.bindLook();
     this.resize();
     this.renderer.setAnimationLoop(()=>this.frame());
