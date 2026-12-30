@@ -13,6 +13,11 @@ struct ValidationReport {
     imports: usize,
     exports: usize,
     memory_max_bytes: u64,
+    fuel_metering_enabled: bool,
+    max_wasm_stack_bytes: u64,
+    memory64_enabled: bool,
+    multi_memory_enabled: bool,
+    relaxed_simd_enabled: bool,
     message: String,
 }
 
@@ -131,6 +136,11 @@ fn validate(path: &Path) -> Result<ValidationReport> {
         imports: import_count,
         exports: seen_exports.len(),
         memory_max_bytes,
+        fuel_metering_enabled: true,
+        max_wasm_stack_bytes: 512 * 1024,
+        memory64_enabled: false,
+        multi_memory_enabled: false,
+        relaxed_simd_enabled: false,
         message: "module structure and ABI signatures accepted; module was not executed".to_string(),
     })
 }
@@ -153,6 +163,11 @@ fn main() {
                 imports: 0,
                 exports: 0,
                 memory_max_bytes: 0,
+                fuel_metering_enabled: true,
+                max_wasm_stack_bytes: 512 * 1024,
+                memory64_enabled: false,
+                multi_memory_enabled: false,
+                relaxed_simd_enabled: false,
                 message: format!("{error:#}"),
             };
             println!("{}", serde_json::to_string(&report).expect("report serializes"));
