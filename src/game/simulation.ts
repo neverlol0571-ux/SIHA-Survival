@@ -31,7 +31,8 @@ export type PlayerState = {
   hungerTickRemainder: number; thirstTickRemainder: number; healthTickRemainder: number; healthRegenTickRemainder?: number;
   equipment: PlayerEquipment; experience: number; level: number;
 };
-export type ResourceNode = { id: string; kind: ResourceKind; x: number; z: number; remaining: number; respawnAtTick?: number };
+export type BiomeKind = "ocean" | "beach" | "forest" | "plains" | "rocklands" | "swamp" | "drylands";
+export type ResourceNode = { id: string; kind: ResourceKind; biome?: BiomeKind; x: number; z: number; remaining: number; respawnAtTick?: number };
 export type Structure = { id: string; kind: "shelter" | "campfire" | "recycler"; x: number; z: number; ownerId: string };
 export type StorageContainer = { id:string; kind:"wooden_chest"; x:number; z:number; ownerId:string; inventory:PlayerInventory; capacity:number };
 export type WaterSource = { id:string; x:number; z:number; remaining:number; capacity:number };
@@ -58,6 +59,19 @@ function random01(seed: number, x: number, z: number): number {
   const value = Math.sin(seed * 12.9898 + x * 78.233 + z * 37.719) * 43758.5453;
   return value - Math.floor(value);
 }
+export function biomeAt(seed:number,x:number,z:number):BiomeKind {
+  const broad=Math.sin((x+seed*3)*.035)+Math.cos((z-seed)*.041)+Math.sin((x+z)*.019);
+  const detail=Math.sin((x*2.7+z)*.17)*Math.cos((z*2.1-x)*.13);
+  const elevation=broad+detail*.32;
+  const moisture=Math.sin((x-seed)*.027)+Math.cos((z+seed)*.031);
+  if(elevation<-.82)return "ocean";
+  if(elevation<-.48)return "beach";
+  if(elevation>1.25)return "rocklands";
+  if(moisture>1.15)return "swamp";
+  if(moisture<-.85)return "drylands";
+  if(detail>.38)return "forest";
+  return "plains";
+}
 export function normalizeResourceMultiplier(value: unknown): number {
   const parsed = Number(value);
   return Number.isInteger(parsed) ? Math.max(1, Math.min(100, parsed)) : 1;
@@ -68,10 +82,16 @@ export function createSimulationWorld(worldId: string, seed: number, width = 128
   const waterSources:Record<string,WaterSource>={};
   for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) {
     if (Math.abs(x - Math.floor(w / 2)) < 3 && Math.abs(z - Math.floor(d / 2)) < 3) continue;
-    const roll = random01(seed, x, z);
-    if(roll<.0035)waterSources[key(x,z)]={id:"water-"+key(x,z),x,z,remaining:100,capacity:100};
-    const kind: ResourceKind | null = roll > .965 ? "wood" : roll > .94 ? "stone" : roll > .91 ? "berries" : roll > .885 ? "fiber" : roll > .865 ? "metal_fragments" : roll > .85 ? "scrap" : null;
-    if (kind) resources[key(x,z)] = { id: "res-" + key(x,z), kind, x, z, remaining: kind === "wood" ? 3 : 2 };
+    const roll = random01(seed, x, z), biome=biomeAt(seed,x,z), cell=key(x,z);
+    if(biome==="swamp"&&roll<.012)waterSources[cell]={id:"water-"+cell,x,z,remaining:100,capacity:100};
+    else if(biome==="beach"&&roll<.002)waterSources[cell]={id:"water-"+cell,x,z,remaining:100,capacity:100};
+    let kind:ResourceKind|null=null;
+    if(biome==="forest")kind=roll>.79?"wood":roll>.91?"berries":roll>.95?"fiber":null;
+    else if(biome==="rocklands")kind=roll>.80?"stone":roll>.91?"metal_fragments":roll>.965?"scrap":null;
+    else if(biome==="swamp")kind=roll>.84?"fiber":roll>.94?"berries":null;
+    else if(biome==="drylands")kind=roll>.91?"stone":roll>.955?"scrap":null;
+    else if(biome==="plains")kind=roll>.93?"berries":roll>.965?"fiber":null;
+    if(kind)resources[cell]={id:"res-"+cell,kind,biome,x,z,remaining:kind==="wood"?3:2};
   }
   return { worldId, seed, width:w, depth:d, tick:0, revision:0, resourceMultiplier:normalizeResourceMultiplier(resourceMultiplier), gatherRespawnMultiplier:Number.isInteger(gatherRespawnMultiplier)?Math.max(1,Math.min(100,gatherRespawnMultiplier)):1, scrapMultiplier:Number.isInteger(scrapMultiplier)?Math.max(1,Math.min(100,scrapMultiplier)):1, componentMultiplier:Number.isInteger(componentMultiplier)?Math.max(1,Math.min(100,componentMultiplier)):1, recyclerMultiplier:Number.isInteger(recyclerMultiplier)?Math.max(1,Math.min(100,recyclerMultiplier)):1, players:{}, resources, structures:{}, storageContainers:{}, waterSources, droppedBags:{} };
 }
