@@ -28,7 +28,7 @@ The six MRS stages are planned as substantial engineering milestones and are dev
 - Private checksum-protected backups of the authoritative world and MRS state.
 - `activeInstalled` snapshot of the last successfully activated mod set.
 - Activation coordinator with world-change detection, bounded adapter contracts, simulation-boundary activation, fingerprint verification and rollback hooks.
-- Added: a Rust/Wasmtime validator scaffold that checks mrs-wasm32-v1 imports, signatures, required exports and declared memory/table maxima without executing modules. Still required: the execution host with fuel metering, runtime resource limiters, no WASI/ambient filesystem/network access, deterministic host APIs, process isolation, and failure-injection tests.
+- Added: a Rust/Wasmtime validator scaffold that checks mrs-wasm32-v1 imports and signatures, required exports, and the declared memory maximum without executing modules. Still required: the execution host with fuel metering, runtime resource limiters, no WASI/ambient filesystem/network access, deterministic host APIs, process isolation, and failure-injection tests.
 - Still required: a concrete migration sandbox and live simulation tick-boundary integration.
 
 ## Stage 4 — World and map modification
