@@ -163,6 +163,17 @@ function hydrateWorldSnapshot(snapshot: SimulationWorld): SimulationWorld {
   return {
     ...snapshot,
     resourceMultiplier: normalizeResourceMultiplier(snapshot.resourceMultiplier),
+    players: Object.fromEntries(Object.entries(snapshot.players ?? {}).map(([id, player]) => [id, {
+      ...player,
+      alive: player.alive ?? true,
+      deaths: player.deaths ?? 0,
+      respawnAtTick: player.respawnAtTick ?? null,
+      hungerTickRemainder: player.hungerTickRemainder ?? 0,
+      thirstTickRemainder: player.thirstTickRemainder ?? 0,
+      healthTickRemainder: player.healthTickRemainder ?? 0,
+      lastSurvivalTick: player.lastSurvivalTick ?? snapshot.tick,
+    }])),
+    droppedBags: snapshot.droppedBags ?? {},
     resources: { ...generated.resources, ...snapshot.resources },
   };
 }
@@ -454,7 +465,13 @@ async function handleAuthenticatedMessage(
         await mutateSession(session, async () => {
           const serverTick = Math.max(session.world.tick + 1, Math.floor(Date.now() / 100));
           const agedWorld = advanceSurvival(session.world, serverTick);
-          const resolved = applyPlayerAction(agedWorld, state.user!.id, message.payload.action as PlayerAction, serverTick);
+          if (agedWorld.revision !== session.world.revision) {
+            await saveWorldSnapshot(session.lobbyId, agedWorld);
+            session.world = agedWorld;
+            broadcast(session, "world.event", { event: "survival.tick", dropped_bags: Object.values(agedWorld.droppedBags ?? {}) });
+            for (const player of Object.values(agedWorld.players)) broadcast(session, "player.state", { player, revision: agedWorld.revision });
+          }
+          const resolved = applyPlayerAction(session.world, state.user!.id, message.payload.action as PlayerAction, serverTick);
           if (!resolved.result.accepted) {
             sendError(socket, resolved.result.code, "The server rejected that action.");
             return;
@@ -643,6 +660,7 @@ const survivalTimer = setInterval(() => {
       if (aged === session.world || aged.revision === session.world.revision) return;
       await saveWorldSnapshot(session.lobbyId, aged);
       session.world = aged;
+      broadcast(session, "world.event", { event: "survival.tick", dropped_bags: Object.values(aged.droppedBags ?? {}) });
       for (const player of Object.values(aged.players)) {
         broadcast(session, "player.state", { player, revision: aged.revision });
       }
