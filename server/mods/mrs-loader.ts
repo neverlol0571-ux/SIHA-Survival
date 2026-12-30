@@ -336,7 +336,7 @@ function hashPayload(files: MRSVerifiedFile[]): MRSHash {
     size.writeBigUInt64BE(BigInt(file.bytes.length));
     hash.update(length).update(name).update(size).update(file.bytes);
   }
-  return "sha256:" + hash.digest("hex");
+  return ("sha256:" + hash.digest("hex")) as MRSHash;
 }
 
 export function verifyMRSArchive(archive: Buffer, trustedPublisherKeys: Readonly<Record<string, string>>): MRSVerifiedArchive {
