@@ -232,3 +232,33 @@ test("storage rejects over-capacity deposits without changing either inventory",
  world={...world,players:{...world.players,[id]:{...p,inventory:{...p.inventory,wood:999}}},storageContainers:{[cell]:{id:"chest-"+cell,kind:"wooden_chest",x:p.position.x,z:p.position.z,ownerId:id,inventory:{...emptyInventory(),stone:299},capacity:300}}};
  const result=applyPlayerAction(world,id,{type:"deposit_item",item:"wood",amount:2},10);assert.equal(result.result.accepted,false);assert.equal(result.world.players[id].inventory.wood,999);
 });
+
+
+test("server configuration enforces sector bounds and computes world dimensions", async()=>{
+ const {DEFAULT_SERVER_CONFIG,createServerWorldDimensions,validateServerConfig}=await import("../src/game/server-config");
+ assert.equal(validateServerConfig(DEFAULT_SERVER_CONFIG),true);
+ assert.deepEqual(createServerWorldDimensions(DEFAULT_SERVER_CONFIG),{width:384,depth:384});
+ const large={...DEFAULT_SERVER_CONFIG,map:{...DEFAULT_SERVER_CONFIG.map,sectorsX:12,sectorsZ:12}};
+ assert.deepEqual(createServerWorldDimensions(large),{width:1536,depth:1536});
+ const invalid={...DEFAULT_SERVER_CONFIG,map:{...DEFAULT_SERVER_CONFIG.map,sectorsX:2}};
+ assert.equal(validateServerConfig(invalid),false);
+ assert.throws(()=>createServerWorldDimensions(invalid));
+});
+
+test("server economy multipliers are bounded and apply consistently", async()=>{
+ const {effectiveGatherAmount,effectiveRecyclerOutput}=await import("../src/game/server-config");
+ assert.equal(effectiveGatherAmount(2,1),2);
+ assert.equal(effectiveGatherAmount(2,100),200);
+ assert.equal(effectiveRecyclerOutput(3,2,5),30);
+ assert.throws(()=>effectiveGatherAmount(1,101));
+});
+
+test("PvP policy and server capacity follow owner settings", async()=>{
+ const {DEFAULT_SERVER_CONFIG,canDamagePlayer,isServerPlayerCapacityAvailable}=await import("../src/game/server-config");
+ assert.equal(canDamagePlayer("a","b",DEFAULT_SERVER_CONFIG,false),true);
+ const safe={...DEFAULT_SERVER_CONFIG,combat:{...DEFAULT_SERVER_CONFIG.combat,pvp:"disabled" as const}};
+ assert.equal(canDamagePlayer("a","b",safe,false),false);
+ assert.equal(canDamagePlayer("a","b",DEFAULT_SERVER_CONFIG,true),false);
+ assert.equal(isServerPlayerCapacityAvailable(49,DEFAULT_SERVER_CONFIG),true);
+ assert.equal(isServerPlayerCapacityAvailable(50,DEFAULT_SERVER_CONFIG),false);
+});
