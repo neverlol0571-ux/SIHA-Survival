@@ -42,7 +42,7 @@ export type MRSArchiveValidation = {
 };
 
 function normalizePackagePath(input: string): string | null {
-  if (!input || input.length > MRS_ARCHIVE_LIMITS.maxPathLength || input.includes("\0")) return null;
+  if (!input || input.length > MRS_ARCHIVE_LIMITS.maxPathLength || input.includes("\0") || input.includes("\uFEFF")) return null;
   const slash = input.replace(/\\/g, "/");
   if (slash.startsWith("/") || /^[a-zA-Z]:/.test(slash) || slash.startsWith("//")) return null;
   const segments = slash.split("/");
