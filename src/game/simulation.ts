@@ -7,7 +7,11 @@ export type PlayerState = {
   position: WorldPoint;
   inventory: PlayerInventory;
   shelters: number;
+  health: number;
+  hunger: number;
+  thirst: number;
   lastActionTick: number;
+  lastSurvivalTick: number;
 };
 export type ResourceNode = {
   id: string;
@@ -32,10 +36,31 @@ export type SimulationWorld = {
 export type PlayerAction =
   | { type: "move"; dx: -1 | 0 | 1; dz: -1 | 0 | 1 }
   | { type: "harvest" }
+  | { type: "eat_berries" }
   | { type: "build_shelter" };
 export type ActionResult =
   | { accepted: true; revision: number; player: PlayerState; event: string }
   | { accepted: false; code: "PLAYER_NOT_FOUND" | "INVALID_ACTION" | "OUT_OF_BOUNDS" | "COOLDOWN" | "NO_RESOURCE" | "INSUFFICIENT_RESOURCES" | "OCCUPIED"; revision: number };
+
+/** Advance survival needs from trusted server time; clients never submit vitals. */
+export function advanceSurvival(world: SimulationWorld, serverTick: number): SimulationWorld {
+  if (!Number.isSafeInteger(serverTick) || serverTick <= world.tick) return world;
+  let changed = false;
+  const players = { ...world.players };
+  for (const [id, player] of Object.entries(world.players)) {
+    const elapsed = Math.max(0, serverTick - (player.lastSurvivalTick ?? world.tick));
+    if (elapsed < 100) continue;
+    const hungerLoss = Math.floor(elapsed / 600);
+    const thirstLoss = Math.floor(elapsed / 400);
+    const healthLoss = Math.floor(elapsed / 100);
+    const hunger = Math.max(0, player.hunger - hungerLoss);
+    const thirst = Math.max(0, player.thirst - thirstLoss);
+    const health = Math.max(0, player.health - ((hunger === 0 || thirst === 0) ? healthLoss : 0));
+    players[id] = { ...player, hunger, thirst, health, lastSurvivalTick: serverTick };
+    changed = true;
+  }
+  return changed ? { ...world, tick: serverTick, revision: world.revision + 1, players } : { ...world, tick: serverTick };
+}
 
 const key = (x: number, z: number) => x + "," + z;
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
@@ -67,7 +92,7 @@ export function addPlayer(world: SimulationWorld, playerId: string): SimulationW
   if (world.players[playerId]) return world;
   const players = { ...world.players, [playerId]: {
     playerId, position: { x: Math.floor(world.width / 2), y: 0, z: Math.floor(world.depth / 2) },
-    inventory: { wood: 0, stone: 0, berries: 0 }, shelters: 0, lastActionTick: -100
+    inventory: { wood: 0, stone: 0, berries: 0 }, shelters: 0, health: 100, hunger: 100, thirst: 100, lastActionTick: -100, lastSurvivalTick: world.tick
   }};
   return { ...world, players, revision: world.revision + 1 };
 }
@@ -76,7 +101,7 @@ export function addPlayer(world: SimulationWorld, playerId: string): SimulationW
 export function applyPlayerAction(world: SimulationWorld, playerId: string, action: PlayerAction, serverTick: number): { world: SimulationWorld; result: ActionResult } {
   const player = world.players[playerId];
   if (!player) return { world, result: { accepted: false, code: "PLAYER_NOT_FOUND", revision: world.revision } };
-  if (!action || typeof action !== "object" || !["move", "harvest", "build_shelter"].includes(action.type)) {
+  if (!action || typeof action !== "object" || !["move", "harvest", "eat_berries", "build_shelter"].includes(action.type)) {
     return { world, result: { accepted: false, code: "INVALID_ACTION", revision: world.revision } };
   }
   const cooldown = action.type === "move" ? 2 : 5;
@@ -105,6 +130,12 @@ export function applyPlayerAction(world: SimulationWorld, playerId: string, acti
     nextResources = { ...world.resources, [cell]: { ...node, remaining: node.remaining - 1 } };
     nextPlayer.inventory[node.kind] += world.resourceMultiplier;
     event = "resource.harvested";
+  } else if (action.type === "eat_berries") {
+    if (player.inventory.berries < 1) return { world, result: { accepted: false, code: "INSUFFICIENT_RESOURCES", revision: world.revision } };
+    nextPlayer.inventory.berries -= 1;
+    nextPlayer.hunger = Math.min(100, player.hunger + 20);
+    nextPlayer.thirst = Math.min(100, player.thirst + 8);
+    event = "player.ate";
   } else {
     const cell = key(player.position.x, player.position.z);
     if (world.structures[cell]) return { world, result: { accepted: false, code: "OCCUPIED", revision: world.revision } };
