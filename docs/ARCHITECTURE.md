@@ -104,3 +104,9 @@ For continuous action updates, use a dedicated game transport/service when requi
 SIHA uses one world model and two views. The 2D top-down map is the strategic overview and the 3D renderer is the primary gameplay view. Both consume the same world IDs, X/Y/Z coordinates, object IDs, seed and revision. See [RENDERING_ARCHITECTURE.md](RENDERING_ARCHITECTURE.md).
 
 Renderer implementations are replaceable adapters. Graphics presets and normalized settings live outside the renderer so web and future native clients can share the same settings contract.
+
+## Server configuration and MRS extension runtime
+
+The complete typed server-settings contract is in `src/game/server-config.ts`; it is designed to be validated by the trusted host and persisted per server. World dimensions are sector-based (3×3 through 12×12) so the engine can stream sectors rather than eagerly load the entire largest map. Wipe scheduling is a persisted UTC operation with a unique generation ID and pre-wipe backup requirement.
+
+MineReal_Studio's `.MRS` format is a versioned mod package, not arbitrary executable code. Its manifest contract is in `src/mods/mrs-manifest.ts`. Mods are intended to run in a deterministic, resource-limited server sandbox and may register custom maps, points of interest, mechanics, entities, items, recipes, assets and server rule overrides when the owner grants the corresponding permissions. The resolved modded ruleset is authoritative on the server and is shared with clients as read-only session metadata. Mod IDs, versions, content hashes and API compatibility are part of save compatibility. The archive loader, sandbox runtime, signature verification, UI and migration pipeline are not yet implemented.
