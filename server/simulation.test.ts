@@ -6,6 +6,7 @@ import {
   createSimulationWorld,
   advanceSurvival,
   normalizePlayerInventory,
+  emptyInventory,
   type SimulationWorld,
 } from "../src/game/simulation";
 
@@ -69,7 +70,7 @@ test("shelter construction checks inventory and records an authoritative structu
     ...base,
     players: {
       ...base.players,
-      [playerId]: { ...player, inventory: { wood: 8, stone: 4, berries: 0 } },
+      [playerId]: { ...player, inventory: { ...emptyInventory(), wood: 8, stone: 4, berries: 0 } },
     },
   };
   const built = applyPlayerAction(prepared, playerId, { type: "build_shelter" }, 10);
@@ -87,7 +88,7 @@ test("eating berries consumes food and restores hunger and thirst", () => {
   const playerId = "survivor";
   const base = addPlayer(createSimulationWorld("survival", 3, 32, 32), playerId);
   const player = base.players[playerId];
-  const prepared: SimulationWorld = { ...base, players: { ...base.players, [playerId]: { ...player, inventory: { wood: 0, stone: 0, berries: 1 }, hunger: 50, thirst: 60 } } };
+  const prepared: SimulationWorld = { ...base, players: { ...base.players, [playerId]: { ...player, inventory: { ...emptyInventory(), wood: 0, stone: 0, berries: 1 }, hunger: 50, thirst: 60 } } };
   const result = applyPlayerAction(prepared, playerId, { type: "eat_berries" }, 10);
   assert.equal(result.result.accepted, true);
   if (result.result.accepted) {
@@ -113,7 +114,7 @@ test("death drops inventory into a recoverable bag and blocks actions until resp
   const id="survivor";
   const base=addPlayer(createSimulationWorld("death",44,32,32),id);
   const p=base.players[id];
-  const loaded:SimulationWorld={...base,players:{...base.players,[id]:{...p,inventory:{wood:12,stone:6,berries:3},hunger:0,thirst:0,health:1,lastSurvivalTick:0}}};
+  const loaded:SimulationWorld={...base,players:{...base.players,[id]:{...p,inventory:{...emptyInventory(),wood:12,stone:6,berries:3},hunger:0,thirst:0,health:1,lastSurvivalTick:0}}};
   const dead=advanceSurvival(loaded,100);
   assert.equal(dead.players[id].alive,false);
   assert.equal(dead.players[id].inventory.wood,0);
@@ -132,7 +133,7 @@ test("loot bag transfers all items atomically and removes the bag", () => {
   const id="looter";
   let world=addPlayer(createSimulationWorld("loot",45,32,32),id);
   const p=world.players[id];
-  const bag={id:"bag-test",x:p.position.x,z:p.position.z,ownerId:"other",inventory:{wood:7,stone:2,berries:4},createdTick:1};
+  const bag={id:"bag-test",x:p.position.x,z:p.position.z,ownerId:"other",inventory:{...emptyInventory(),wood:7,stone:2,berries:4},createdTick:1};
   world={...world,droppedBags:{[bag.id]:bag}};
   const result=applyPlayerAction(world,id,{type:"loot_bag"},10);
   assert.equal(result.result.accepted,true);
@@ -144,7 +145,7 @@ test("campfire crafting consumes resources and creates a world structure", () =>
   const id="builder";
   let world=addPlayer(createSimulationWorld("craft",46,32,32),id);
   const p=world.players[id];
-  world={...world,players:{...world.players,[id]:{...p,inventory:{wood:5,stone:2,berries:0}}}};
+  world={...world,players:{...world.players,[id]:{...p,inventory:{...emptyInventory(),wood:5,stone:2,berries:0}}}};
   const result=applyPlayerAction(world,id,{type:"build_campfire"},10);
   assert.equal(result.result.accepted,true);
   assert.equal(Object.values(result.world.structures)[0]?.kind,"campfire");
