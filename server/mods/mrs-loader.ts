@@ -153,10 +153,15 @@ function parseZip(archive: Buffer): MRSVerifiedFile[] {
     const dataStart = offset + 30 + nameLength + extraLength;
     const dataEnd = dataStart + record.compressed;
     if (dataEnd > centralOffset || localFlags !== record.flags || localMethod !== record.method) fail("local and central headers disagree");
-    if ((record.flags & 8) === 0 && (localCrc !== record.crc || localCompressed !== record.compressed || localExpanded !== record.expanded)) fail("local sizes or checksum disagree with central directory");
-    if ((record.flags & 8) !== 0 &&
-        ![0, record.crc].includes(localCrc) || (record.flags & 8) !== 0 &&
-        (!([0, record.compressed].includes(localCompressed) && [0, record.expanded].includes(localExpanded)))) fail("invalid data-descriptor local header");
+    if ((record.flags & 8) === 0) {
+      if (localCrc !== record.crc || localCompressed !== record.compressed || localExpanded !== record.expanded) {
+        fail("local sizes or checksum disagree with central directory");
+      }
+    } else if (![0, record.crc].includes(localCrc) ||
+        ![0, record.compressed].includes(localCompressed) ||
+        ![0, record.expanded].includes(localExpanded)) {
+      fail("invalid data-descriptor local header");
+    }
     const localExtraStart = offset + 30 + nameLength;
     for (let p = localExtraStart; p < dataStart;) {
       if (p + 4 > dataStart) fail("malformed local ZIP extra field");
@@ -168,18 +173,29 @@ function parseZip(archive: Buffer): MRSVerifiedFile[] {
     }
     let localRecordEnd = dataEnd;
     if ((record.flags & 8) !== 0) {
-      let descriptorStart = dataEnd;
-      if (descriptorStart + 4 <= centralOffset && archive.readUInt32LE(descriptorStart) === 0x08074b50) descriptorStart += 4;
-      if (descriptorStart + 12 > centralOffset || archive.readUInt32LE(descriptorStart) !== record.crc ||
+      const hasSignature = dataEnd + 16 <= centralOffset &&
+        archive.readUInt32LE(dataEnd) === 0x08074b50 &&
+        archive.readUInt32LE(dataEnd + 4) === record.crc &&
+        archive.readUInt32LE(dataEnd + 8) === record.compressed &&
+        archive.readUInt32LE(dataEnd + 12) === record.expanded;
+      const descriptorStart = hasSignature ? dataEnd + 4 : dataEnd;
+      if (descriptorStart + 12 > centralOffset ||
+          archive.readUInt32LE(descriptorStart) !== record.crc ||
           archive.readUInt32LE(descriptorStart + 4) !== record.compressed ||
-          archive.readUInt32LE(descriptorStart + 8) !== record.expanded) fail("invalid ZIP data descriptor");
+          archive.readUInt32LE(descriptorStart + 8) !== record.expanded) {
+        fail("invalid ZIP data descriptor");
+      }
       localRecordEnd = descriptorStart + 12;
     }
     occupiedRanges.push({ start: offset, end: localRecordEnd });
     let localName: string;
     try { localName = utf8.decode(archive.subarray(offset + 30, offset + 30 + nameLength)); }
     catch { return fail("invalid local UTF-8 path"); }
-    if (safePath(localName) !== record.name) fail("local and central paths disagree");
+    const localDirectory = localName.endsWith("/");
+    const normalizedLocalName = safePath(localDirectory ? localName.slice(0, -1) : localName);
+    if (normalizedLocalName !== record.name || localDirectory !== (record.kind === "directory")) {
+      fail("local and central paths disagree");
+    }
     const compressedBytes = archive.subarray(dataStart, dataEnd);
     let bytes: Buffer;
     try {
