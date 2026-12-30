@@ -677,7 +677,7 @@ const survivalTimer = setInterval(() => {
   const serverTick = Math.floor(Date.now() / 100);
   for (const session of sessions.values()) {
     void mutateSession(session, async () => {
-      const aged = advanceSurvival(session.world, Math.max(session.world.tick + 1, serverTick));
+      const aged = advanceSurvival(session.world, Math.max(session.world.tick + 1, serverTick), { hungerEnabled: session.config.survival.hungerEnabled, thirstEnabled: session.config.survival.thirstEnabled, regenerationMultiplier: session.config.survival.regenerationMultiplier });
       if (aged === session.world || aged.revision === session.world.revision) return;
       await saveWorldSnapshot(session.lobbyId, aged);
       session.world = aged;
