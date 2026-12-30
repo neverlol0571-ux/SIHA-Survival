@@ -259,8 +259,8 @@ test("PvP policy and server capacity follow owner settings", async()=>{
  const safe={...DEFAULT_SERVER_CONFIG,combat:{...DEFAULT_SERVER_CONFIG.combat,pvp:"disabled" as const}};
  assert.equal(canDamagePlayer("a","b",safe,false),false);
  assert.equal(canDamagePlayer("a","b",DEFAULT_SERVER_CONFIG,true),false);
- assert.equal(isServerPlayerCapacityAvailable(49,DEFAULT_SERVER_CONFIG),true);
- assert.equal(isServerPlayerCapacityAvailable(50,DEFAULT_SERVER_CONFIG),false);
+ assert.equal(isServerPlayerCapacityAvailable(7,DEFAULT_SERVER_CONFIG),true);
+ assert.equal(isServerPlayerCapacityAvailable(8,DEFAULT_SERVER_CONFIG),false);
 });
 
 
