@@ -221,6 +221,11 @@ async function mutateSession<T>(session: Session, operation: () => Promise<T>): 
 
 function snapshotFor(session: Session, currentPlayerId: string): Record<string, unknown> {
   const world = session.world;
+  // MRS fields are optional for worlds created before the mod simulation adapter.
+  const extended = world as SimulationWorld & {
+    mrsObjects?: Record<string, { id: string; kind: string; x: number; z: number; ownerModId: string; metadata: Record<string, string | number | boolean> }>;
+    mrsRuleOverrides?: Record<string, { value: number | boolean | string; ownerModId: string }>;
+  };
   return {
     world_id: world.worldId,
     lobby_id: session.lobbyId,
@@ -232,6 +237,8 @@ function snapshotFor(session: Session, currentPlayerId: string): Record<string, 
     players: Object.values(world.players),
     resources: Object.values(world.resources),
     structures: Object.values(world.structures),
+    mrs_objects: Object.values(extended.mrsObjects ?? {}),
+    mrs_rule_overrides: extended.mrsRuleOverrides ?? {},
   };
 }
 
