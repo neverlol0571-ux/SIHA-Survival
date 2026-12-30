@@ -114,8 +114,8 @@ export function advanceSurvival(world: SimulationWorld, serverTick: number, rule
     const tTicks = thirstEnabled ? (current.thirstTickRemainder??0)+elapsed : 0;
     const hunger = hungerEnabled ? Math.max(0,current.hunger-Math.floor(hTicks/600)) : 100;
     const thirst = thirstEnabled ? Math.max(0,current.thirst-Math.floor(tTicks/400)) : 100;
-    const hungerUntilZero = !hungerEnabled || current.hunger===0 ? Number.POSITIVE_INFINITY : Math.max(0,current.hunger*600-(current.hungerTickRemainder??0));
-    const thirstUntilZero = !thirstEnabled || current.thirst===0 ? Number.POSITIVE_INFINITY : Math.max(0,current.thirst*400-(current.thirstTickRemainder??0));
+    const hungerUntilZero = !hungerEnabled ? Number.POSITIVE_INFINITY : current.hunger===0 ? 0 : Math.max(0,current.hunger*600-(current.hungerTickRemainder??0));
+    const thirstUntilZero = !thirstEnabled ? Number.POSITIVE_INFINITY : current.thirst===0 ? 0 : Math.max(0,current.thirst*400-(current.thirstTickRemainder??0));
     const starvationStartsAt = Math.min(hungerUntilZero,thirstUntilZero);
     const starvingElapsed = Math.max(0,elapsed-starvationStartsAt);
     const starving = (hungerEnabled && hunger===0)||(thirstEnabled && thirst===0);
