@@ -198,9 +198,11 @@ async function loadOrCreateSession(lobbyId: string): Promise<Session> {
       world = createSimulationWorld("lobby-" + lobbyId, randomBytes(4).readUInt32BE(0), 128, 128, normalizeResourceMultiplier(lobby.resource_multiplier));
       await saveWorldSnapshot(lobbyId, world);
     }
+    const mrsState = await loadMRSServerState(persistenceClient, lobbyId);
     const session: Session = {
       lobbyId,
       world,
+      mrsActiveMods: mrsState.activeInstalled,
       peers: new Set(),
       socketsByPlayer: new Map(),
       mutationQueue: Promise.resolve(),
