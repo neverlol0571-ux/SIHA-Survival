@@ -5,7 +5,6 @@ use wasmtime::{Config, Engine, ExternType, FuncType, Module};
 
 const MAX_MODULE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_MEMORY_PAGES: u64 = 2048; // 128 MiB at 64 KiB/page
-const MAX_TABLE_ELEMENTS: u64 = 100_000;
 
 #[derive(Serialize)]
 struct ValidationReport {
