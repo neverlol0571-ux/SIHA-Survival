@@ -160,7 +160,7 @@ export function advanceResourceRespawns(world:SimulationWorld,serverTick:number,
 export function applyPlayerAction(world:SimulationWorld,playerId:string,action:PlayerAction,serverTick:number):{world:SimulationWorld;result:ActionResult}{
   const player=world.players[playerId];
   if(!player)return{world,result:{accepted:false,code:"PLAYER_NOT_FOUND",revision:world.revision}};
-  if(!action||typeof action!=="object"||!["move","harvest","eat_berries","build_shelter","build_campfire","build_chest","build_recycler","loot_bag","respawn","craft_stone_axe","craft_stone_pickaxe","craft_bandage","use_bandage","drink_water","deposit_item","withdraw_item"].includes(action.type))
+  if(!action||typeof action!=="object"||!["move","harvest","eat_berries","build_shelter","build_campfire","build_chest","build_recycler","recycle_item","loot_bag","respawn","craft_stone_axe","craft_stone_pickaxe","craft_bandage","use_bandage","drink_water","deposit_item","withdraw_item"].includes(action.type))
     return{world,result:{accepted:false,code:"INVALID_ACTION",revision:world.revision}};
   if(action.type==="respawn"){
     if(player.alive)return{world,result:{accepted:false,code:"PLAYER_ALIVE",revision:world.revision}};
