@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://siha-survival.invalid/schemas/mrs-manifest-v2.schema.json",
+  "$id": "mrs-manifest-v2.schema.json",
   "title": "MineReal_Studio MRS package manifest v2",
   "type": "object",
   "additionalProperties": false,
