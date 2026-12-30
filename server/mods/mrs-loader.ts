@@ -296,7 +296,7 @@ function rejectDuplicateJsonKeys(source: string): void {
       return fail("unterminated JSON array");
     }
     const start = index;
-    while (index < source.length && !/[\\s,\\]}]/.test(source[index])) index++;
+    while (index < source.length && source[index] !== " " && source[index] !== "\\n" && source[index] !== "\\r" && source[index] !== "\\t" && source[index] !== "," && source[index] !== "}" && source[index] !== "]") index++;
     if (start === index) fail("invalid JSON value");
   };
   readValue(0);
