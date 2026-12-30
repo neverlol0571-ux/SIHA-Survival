@@ -1,7 +1,9 @@
 import { createServer, type IncomingMessage } from "node:http";
 import { randomBytes } from "node:crypto";
+import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
+import { handleMRSAdminRequest } from "./mods/mrs-admin-api.js";
 import {
   createEnvelope,
   isProtocolEnvelope,
@@ -69,6 +71,23 @@ const peers = new WeakMap<WebSocket, PeerState>();
 const persistenceClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
 });
+const MRS_STORAGE_ROOT = path.resolve(process.env.MRS_STORAGE_ROOT ?? path.join(process.cwd(), "data", "mrs"));
+function loadTrustedMRSPublisherKeys(): Record<string, string> {
+  const raw = process.env.MRS_TRUSTED_PUBLISHER_KEYS_JSON;
+  if (!raw) return {};
+  let value: unknown;
+  try { value = JSON.parse(raw); } catch { throw new Error("MRS_TRUSTED_PUBLISHER_KEYS_JSON must be valid JSON."); }
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("MRS trusted publisher keys must be a JSON object.");
+  const result: Record<string, string> = {};
+  for (const [keyId, publicKey] of Object.entries(value)) {
+    if (!/^[A-Za-z0-9._-]{1,128}$/.test(keyId) || typeof publicKey !== "string" || !publicKey.includes("BEGIN PUBLIC KEY")) {
+      throw new Error("MRS trusted publisher key entries must contain valid key IDs and PEM public keys.");
+    }
+    result[keyId] = publicKey;
+  }
+  return result;
+}
+const mrsTrustedPublisherKeys = loadTrustedMRSPublisherKeys();
 
 function send(socket: WebSocket, kind: MessageKind, payload: Record<string, unknown>, sessionId: string | null = null): void {
   if (socket.readyState !== WebSocket.OPEN) return;
@@ -499,8 +518,29 @@ const httpServer = createServer((request, response) => {
     response.end(JSON.stringify({ ok: true, service: "siha-game-server", protocol: 1, active_sessions: sessions.size }));
     return;
   }
-  response.writeHead(404, { "content-type": "application/json" });
-  response.end(JSON.stringify({ error: "not_found" }));
+  const origin = request.headers.origin;
+  if (request.url?.startsWith("/admin/") && origin && !allowedOrigins.has(origin)) {
+    response.writeHead(403, { "content-type": "application/json", "cache-control": "no-store" });
+    response.end(JSON.stringify({ error: "origin_not_allowed" }));
+    return;
+  }
+  void handleMRSAdminRequest(request, response, {
+    supabaseUrl: SUPABASE_URL!,
+    publishableKey: SUPABASE_PUBLISHABLE_KEY!,
+    serviceClient: persistenceClient,
+    storageRoot: MRS_STORAGE_ROOT,
+    trustedPublisherKeys: mrsTrustedPublisherKeys,
+  }).then(handled => {
+    if (!handled && !response.headersSent) {
+      response.writeHead(404, { "content-type": "application/json", "cache-control": "no-store" });
+      response.end(JSON.stringify({ error: "not_found" }));
+    }
+  }).catch(() => {
+    if (!response.headersSent) {
+      response.writeHead(500, { "content-type": "application/json", "cache-control": "no-store" });
+      response.end(JSON.stringify({ error: "internal_error" }));
+    }
+  });
 });
 
 const webSocketServer = new WebSocketServer({
