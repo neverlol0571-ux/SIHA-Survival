@@ -272,7 +272,10 @@ function detachFromSession(socket: WebSocket, state: PeerState): void {
   session.peers.delete(socket);
   const playerSockets = session.socketsByPlayer.get(state.user.id);
   playerSockets?.delete(socket);
-  if (playerSockets?.size === 0) session.socketsByPlayer.delete(state.user.id);
+  if (playerSockets?.size === 0) {
+    session.socketsByPlayer.delete(state.user.id);
+    broadcast(session, "player.presence", { player_id: state.user.id, online: false });
+  }
   state.session = null;
 }
 
@@ -401,9 +404,13 @@ async function handleAuthenticatedMessage(
       }
       session.peers.add(socket);
       const playerSockets = session.socketsByPlayer.get(state.user.id) ?? new Set<WebSocket>();
+      const wasOnline = playerSockets.size > 0;
       playerSockets.add(socket);
       session.socketsByPlayer.set(state.user.id, playerSockets);
       state.session = session;
+      if (!wasOnline) {
+        broadcast(session, "player.presence", { player_id: state.user.id, online: true, player: session.world.players[state.user.id] ?? null });
+      }
       send(socket, "session.snapshot", snapshotFor(session, state.user.id), lobbyId);
       return;
     }
