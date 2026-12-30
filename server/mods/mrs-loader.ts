@@ -5,6 +5,7 @@ import { inflateRawSync } from "node:zlib";
 import type { MRSModDescriptor, MRSOwnerGrant, MRSInstalledMod, MRSHash } from "../../src/mods/mrs-runtime-contract.js";
 import { validateMRSDescriptor } from "../../src/mods/mrs-runtime-contract.js";
 import { MRS_ARCHIVE_LIMITS, validateMRSArchiveIndex, type MRSArchiveEntry } from "../../src/mods/mrs-security-policy.js";
+import { planMRSModChange, type MRSServerModState, type MRSModOperation } from "../../src/mods/mrs-server-state.js";
 
 const EOCD = 0x06054b50;
 const CENTRAL = 0x02014b50;
@@ -306,4 +307,44 @@ export async function readStoredMRSArchive(packageDirectory: string): Promise<Bu
   const info = await stat(archivePath);
   if (!info.isFile() || info.size > MRS_ARCHIVE_LIMITS.maxArchiveBytes) fail("stored archive is invalid");
   return readFile(archivePath);
+}
+
+/**
+ * Installs or updates a verified package and then asks the trusted persistence
+ * layer to compare-and-swap the server mod state. The caller must hold the
+ * per-server MRS operation lock for the entire call.
+ */
+export async function installAndCommitMRSArchive(input: {
+  archive: Buffer;
+  options: MRSLoaderOptions;
+  ownerGrant: MRSOwnerGrant;
+  actorIsOwner: boolean;
+  currentState: MRSServerModState;
+  operation: Extract<MRSModOperation, { kind: "install" | "update" }>;
+  nowIso: string;
+  persistState: (next: MRSServerModState, expectedRevision: number) => Promise<boolean>;
+}): Promise<{ result: MRSInstallResult; state: MRSServerModState }> {
+  if (!input.actorIsOwner) fail("only the server owner may install or update mods");
+  const result = await installMRSArchive({
+    archive: input.archive,
+    options: input.options,
+    ownerGrant: input.ownerGrant,
+    actorIsOwner: input.actorIsOwner,
+  });
+  try {
+    const plan = planMRSModChange(
+      input.currentState,
+      { ...input.operation, packageId: result.installed.descriptor.id, archiveHash: result.archiveHash },
+      input.actorIsOwner,
+      input.nowIso,
+      result.installed,
+    );
+    if (!plan.accepted || !plan.nextState) fail(plan.detail ?? plan.reason ?? "mod state change rejected");
+    const persisted = await input.persistState(plan.nextState, input.currentState.revision);
+    if (!persisted) fail("server mod state changed concurrently; retry against the latest revision");
+    return { result, state: plan.nextState };
+  } catch (error) {
+    await rm(result.packageDirectory, { recursive: true, force: true });
+    throw error;
+  }
 }
