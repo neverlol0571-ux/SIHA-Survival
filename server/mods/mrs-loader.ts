@@ -93,9 +93,10 @@ function parseZip(archive: Buffer): MRSVerifiedFile[] {
     const localOffset = archive.readUInt32LE(cursor + 42);
     const recordEnd = cursor + 46 + nameLength + extraLength + commentLength;
     if (recordEnd > end) fail("truncated central directory entry");
-    if ((flags & 1) !== 0 || (flags & 0x40) !== 0) fail("encrypted ZIP entries are forbidden");
     if ((flags & 0x800) === 0) fail("ZIP entry names must use UTF-8");
     if (method !== 0 && method !== 8) fail("only STORE and DEFLATE are supported");
+    const allowedFlags = 0x808 | (method === 8 ? 0x6 : 0);
+    if ((flags & ~allowedFlags) !== 0) fail("encrypted or unsupported ZIP flags are forbidden");
     if (startDisk !== 0 || compressed === 0xffffffff || expanded === 0xffffffff || localOffset === 0xffffffff) fail("split or ZIP64 entry is forbidden");
     const extraStart = cursor + 46 + nameLength;
     for (let p = extraStart; p < extraStart + extraLength;) {
@@ -116,7 +117,9 @@ function parseZip(archive: Buffer): MRSVerifiedFile[] {
     const fileType = unixMode & 0xf000;
     if (hostSystem === 3 && fileType !== 0 && fileType !== 0x8000 && fileType !== 0x4000) fail("special files and links are forbidden");
     if (hostSystem === 3 && fileType === 0xa000) fail("symbolic links are forbidden");
-    if (isDirectory && expanded !== 0) fail("directory entry contains data");
+    if (isDirectory && (compressed !== 0 || expanded !== 0 || crc !== 0)) fail("directory entry contains data");
+    if (hostSystem === 3 && fileType === 0x4000 && !isDirectory) fail("directory metadata must use a directory path");
+    if (hostSystem === 3 && fileType === 0x8000 && isDirectory) fail("file metadata cannot use a directory path");
     records.push({ name, kind: isDirectory ? "directory" : "file", compressed, expanded, crc, method, flags, localOffset });
     cursor = recordEnd;
   }
@@ -138,7 +141,6 @@ function parseZip(archive: Buffer): MRSVerifiedFile[] {
     const key = record.name.toLocaleLowerCase("en-US");
     if (seen.has(key)) fail("duplicate normalized path");
     seen.add(key);
-    if (record.kind === "directory") continue;
     const offset = record.localOffset;
     if (offset + 30 > centralOffset || archive.readUInt32LE(offset) !== LOCAL) fail("invalid local file header");
     const localFlags = archive.readUInt16LE(offset + 6);
@@ -170,7 +172,11 @@ function parseZip(archive: Buffer): MRSVerifiedFile[] {
         : inflateRawSync(compressedBytes, { maxOutputLength: MRS_ARCHIVE_LIMITS.maxSingleFileBytes });
     } catch { return fail("invalid or oversized DEFLATE stream"); }
     if (bytes.length !== record.expanded || crc32(bytes) !== record.crc) fail("file size or CRC mismatch");
-    files.push({ path: record.name, bytes });
+    if (record.kind === "directory") {
+      if (bytes.length !== 0) fail("directory entry must be empty");
+    } else {
+      files.push({ path: record.name, bytes });
+    }
   }
   occupiedRanges.sort((a, b) => a.start - b.start);
   for (let i = 1; i < occupiedRanges.length; i++) {
