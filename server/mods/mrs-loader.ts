@@ -217,8 +217,99 @@ function parseZip(archive: Buffer): MRSVerifiedFile[] {
   return files;
 }
 
+function assertWellFormedUnicode(value: string): void {
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(index + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) fail("manifest contains an unpaired Unicode surrogate");
+      index++;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      fail("manifest contains an unpaired Unicode surrogate");
+    }
+  }
+}
+
+/** JSON.parse accepts duplicate object keys; reject them before canonicalization. */
+function rejectDuplicateJsonKeys(source: string): void {
+  let index = 0;
+  const skipWhitespace = () => {
+    while (index < source.length && (source[index] === " " || source[index] === "\n" ||
+      source[index] === "\r" || source[index] === "\t")) index++;
+  };
+  const readString = (): string => {
+    const start = index;
+    if (source[index] !== '"') fail("invalid JSON string");
+    index++;
+    while (index < source.length) {
+      const character = source[index];
+      if (character === "\\") {
+        index += 2;
+        continue;
+      }
+      if (character === '"') {
+        index++;
+        try { return JSON.parse(source.slice(start, index)) as string; }
+        catch { return fail("invalid JSON string"); }
+      }
+      index++;
+    }
+    return fail("unterminated JSON string");
+  };
+  const readValue = (depth: number): void => {
+    if (depth > 64) fail("manifest JSON nesting exceeds 64 levels");
+    skipWhitespace();
+    const character = source[index];
+    if (character === '"') { readString(); return; }
+    if (character === "{") {
+      index++;
+      skipWhitespace();
+      const keys = new Set<string>();
+      if (source[index] === "}") { index++; return; }
+      while (index < source.length) {
+        skipWhitespace();
+        const key = readString();
+        if (keys.has(key)) fail("manifest contains a duplicate JSON object key");
+        keys.add(key);
+        skipWhitespace();
+        if (source[index] !== ":") fail("invalid JSON object separator");
+        index++;
+        readValue(depth + 1);
+        skipWhitespace();
+        if (source[index] === "}") { index++; return; }
+        if (source[index] !== ",") fail("invalid JSON object delimiter");
+        index++;
+      }
+      return fail("unterminated JSON object");
+    }
+    if (character === "[") {
+      index++;
+      skipWhitespace();
+      if (source[index] === "]") { index++; return; }
+      while (index < source.length) {
+        readValue(depth + 1);
+        skipWhitespace();
+        if (source[index] === "]") { index++; return; }
+        if (source[index] !== ",") fail("invalid JSON array delimiter");
+        index++;
+      }
+      return fail("unterminated JSON array");
+    }
+    const start = index;
+    while (index < source.length && !/[\\s,\\]}]/.test(source[index])) index++;
+    if (start === index) fail("invalid JSON value");
+  };
+  readValue(0);
+  skipWhitespace();
+  if (index !== source.length) fail("trailing data after JSON manifest");
+}
+
 function canonicalJson(value: unknown): string {
-  if (value === null || typeof value === "boolean" || typeof value === "string") return JSON.stringify(value);
+  if (value === null || typeof value === "boolean") return JSON.stringify(value);
+  if (typeof value === "string") {
+    assertWellFormedUnicode(value);
+    return JSON.stringify(value);
+  }
   if (typeof value === "number") {
     if (!Number.isFinite(value)) fail("non-finite manifest number");
     return JSON.stringify(value);
@@ -226,7 +317,11 @@ function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return "[" + value.map(canonicalJson).join(",") + "]";
   if (value && typeof value === "object") {
     const record = value as Record<string, unknown>;
-    return "{" + Object.keys(record).sort().map(key => JSON.stringify(key) + ":" + canonicalJson(record[key])).join(",") + "}";
+    // ECMAScript's default string sort compares UTF-16 code units, as JCS requires.
+    return "{" + Object.keys(record).sort().map(key => {
+      assertWellFormedUnicode(key);
+      return JSON.stringify(key) + ":" + canonicalJson(record[key]);
+    }).join(",") + "}";
   }
   return fail("unsupported manifest value");
 }
@@ -250,6 +345,8 @@ export function verifyMRSArchive(archive: Buffer, trustedPublisherKeys: Readonly
   if (!manifest || manifest.bytes.length > MRS_ARCHIVE_LIMITS.maxManifestBytes) fail("root manifest missing or too large");
   let parsed: unknown;
   const manifestText = manifest.bytes.toString("utf8");
+  if (manifestText.charCodeAt(0) === 0xfeff) fail("manifest must not contain a UTF-8 BOM");
+  rejectDuplicateJsonKeys(manifestText);
   try { parsed = JSON.parse(manifestText); }
   catch { return fail("manifest is not valid JSON"); }
   if (canonicalJson(parsed) !== manifestText) fail("manifest must use canonical JSON encoding");
