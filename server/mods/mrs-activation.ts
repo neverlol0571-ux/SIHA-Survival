@@ -135,12 +135,19 @@ export async function activatePendingMRSSet(input: {
     let candidateWorld = oldWorld;
     const previousById = new Map(state.activeInstalled.map(mod => [mod.descriptor.id, mod]));
     const desiredById = new Map(resolution.result.ordered.map(mod => [mod.descriptor.id, mod]));
-    const changedWorldMods = [...state.activeInstalled, ...resolution.result.ordered].filter(mod => {
-      if (!worldSensitive(mod)) return false;
-      const previous = previousById.get(mod.descriptor.id);
-      const desired = desiredById.get(mod.descriptor.id);
-      return !previous || !desired || previous.archiveHash !== desired.archiveHash;
-    }).filter((mod, index, all) => all.findIndex(other => other.descriptor.id === mod.descriptor.id) === index);
+    const changedWorldIds = new Set([...state.activeInstalled, ...resolution.result.ordered]
+      .filter(mod => {
+        if (!worldSensitive(mod)) return false;
+        const previous = previousById.get(mod.descriptor.id);
+        const desired = desiredById.get(mod.descriptor.id);
+        return !previous || !desired || previous.archiveHash !== desired.archiveHash;
+      })
+      .map(mod => mod.descriptor.id));
+    // For upgrades/additions use the new descriptor's migration; for removals
+    // use the last active descriptor so its reverse/removal migration is known.
+    const changedWorldMods = [...changedWorldIds]
+      .map(id => desiredById.get(id) ?? previousById.get(id)!)
+      .filter(Boolean);
     if (changedWorldMods.length) {
       if (!input.migrationHost) throw new Error("A bounded MRS migration host is required; activation was stopped safely.");
       for (const mod of changedWorldMods) {
