@@ -355,3 +355,14 @@ test("harvesting the last unit schedules a deterministic resource respawn",()=>{
  assert.equal(result.world.resources[cell].remaining,0);
  assert.equal(result.world.resources[cell].respawnAtTick,15+9000);
 });
+
+
+test("scrap harvesting uses its own configured multiplier rather than the general resource rate",()=>{
+ const id="scrap-rate";
+ let world=addPlayer(createSimulationWorld("scrap-rate",553,64,64,1,1,7),id);
+ const node=Object.values(world.resources).find(n=>n.kind==="scrap");assert.ok(node);
+ world={...world,players:{...world.players,[id]:{...world.players[id],position:{x:node!.x,y:0,z:node!.z}}}};
+ const result=applyPlayerAction(world,id,{type:"harvest"},5);
+ assert.equal(result.result.accepted,true);
+ if(result.result.accepted)assert.equal(result.result.player.inventory.scrap,7);
+});
