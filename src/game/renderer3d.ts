@@ -1,0 +1,129 @@
+import * as THREE from "three";
+
+export type RenderResource = { kind:string; x:number; z:number; remaining:number };
+export type RenderStructure = { kind:string; x:number; z:number };
+export type RenderPlayer = { playerId:string; position:{x:number;z:number} };
+
+export type RendererWorld = {
+  seed:number;
+  position:()=>{x:number;z:number};
+  biomeAt:(seed:number,x:number,z:number)=>string;
+  resourceAt:(x:number,z:number)=>string;
+  resources:()=>RenderResource[];
+  structures:()=>RenderStructure[];
+  players:()=>RenderPlayer[];
+  insideBounds:(x:number,z:number)=>boolean;
+};
+
+const colors:Record<string,number>={ocean:0x17445b,beach:0xbba477,forest:0x315b3c,plains:0x4c7544,rocklands:0x68676e,swamp:0x465b42,drylands:0x8c8056};
+
+export class FirstPersonRenderer {
+  private renderer:THREE.WebGLRenderer;
+  private scene=new THREE.Scene();
+  private camera=new THREE.PerspectiveCamera(76,1,.08,180);
+  private terrain=new THREE.Group();
+  private actors=new THREE.Group();
+  private center="";
+  private lastSeed=-1;
+  private yaw=0;
+  private pitch=0;
+  private dragging=false;
+  private previousX=0;
+  private previousY=0;
+  private disposed=false;
+  private readonly ray=new THREE.Vector3();
+  private readonly materials=new Map<string,THREE.MeshStandardMaterial>();
+
+  constructor(private readonly canvas:HTMLCanvasElement,private readonly world:RendererWorld){
+    this.renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:"high-performance"});
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.6));
+    this.renderer.shadowMap.enabled=false;
+    this.renderer.outputColorSpace=THREE.SRGBColorSpace;
+    this.scene.background=new THREE.Color(0x91a9b0);
+    this.scene.fog=new THREE.Fog(0x91a9b0,24,82);
+    this.camera.position.set(0,1.68,0);
+    this.scene.add(new THREE.HemisphereLight(0xc9e4ff,0x35402c,2.1));
+    const sun=new THREE.DirectionalLight(0xffe0b0,2.2);sun.position.set(-25,40,18);this.scene.add(sun);
+    this.scene.add(this.terrain,this.actors);
+    this.bindLook();
+    this.resize();
+    this.renderer.setAnimationLoop(()=>this.frame());
+    window.addEventListener("resize",this.resize);
+  }
+
+  private material(name:string):THREE.MeshStandardMaterial{
+    let value=this.materials.get(name);
+    if(!value){value=new THREE.MeshStandardMaterial({color:colors[name]??0x4c7544,roughness:.96});this.materials.set(name,value);}
+    return value;
+  }
+
+  private prop(kind:string,x:number,z:number):THREE.Group{
+    const group=new THREE.Group();group.position.set(x,0,z);
+    if(kind==="wood"){
+      const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.11,.17,1.25,6),new THREE.MeshStandardMaterial({color:0x60432d}));
+      trunk.position.y=.62;group.add(trunk);
+      for(let i=0;i<3;i++){const crown=new THREE.Mesh(new THREE.ConeGeometry(.68-i*.1,1.25,7),new THREE.MeshStandardMaterial({color:i===0?0x285b38:0x367447}));crown.position.y=1.35+i*.45;group.add(crown);}
+    }else if(kind==="stone"||kind==="metal_fragments"||kind==="scrap"){
+      const rock=new THREE.Mesh(new THREE.DodecahedronGeometry(.48,0),new THREE.MeshStandardMaterial({color:kind==="stone"?0x888a91:kind==="metal_fragments"?0x788d99:0x8b6d50,metalness:kind==="metal_fragments"?.45:.08,roughness:.8}));
+      rock.position.y=.35;rock.scale.set(1.1,.8,.9);group.add(rock);
+    }else if(kind==="berries"){
+      const bush=new THREE.Mesh(new THREE.IcosahedronGeometry(.42,1),new THREE.MeshStandardMaterial({color:0x356e42}));bush.position.y=.35;group.add(bush);
+      for(let i=0;i<5;i++){const berry=new THREE.Mesh(new THREE.SphereGeometry(.055,6,6),new THREE.MeshStandardMaterial({color:0x9a4fbd}));const a=i*1.25;berry.position.set(Math.cos(a)*.3,.35+Math.sin(a)*.18,Math.sin(a)*.3);group.add(berry);}
+    }else if(kind==="fiber"){
+      for(let i=0;i<5;i++){const stem=new THREE.Mesh(new THREE.ConeGeometry(.055,.65,5),new THREE.MeshStandardMaterial({color:0x8ba65b}));stem.position.set(Math.sin(i*1.2)*.16,.3,Math.cos(i*1.2)*.16);group.add(stem);}
+    }else if(kind==="campfire"){
+      const flame=new THREE.Mesh(new THREE.ConeGeometry(.3,.75,7),new THREE.MeshStandardMaterial({color:0xff7b31,emissive:0xd43a0a,emissiveIntensity:1.2}));flame.position.y=.45;group.add(flame);
+    }else{
+      const box=new THREE.Mesh(new THREE.BoxGeometry(.8,.65,.65),new THREE.MeshStandardMaterial({color:kind==="recycler"?0x69747b:0x78563a,metalness:.25}));box.position.y=.33;group.add(box);
+    }
+    return group;
+  }
+
+  private rebuild(){
+    const p=this.world.position(),cx=Math.floor(p.x),cz=Math.floor(p.z),key=cx+","+cz;
+    if(key===this.center&&this.lastSeed===this.world.seed)return;
+    this.center=key;this.lastSeed=this.world.seed;
+    this.terrain.clear();this.actors.clear();
+    for(let z=cz-18;z<=cz+18;z++)for(let x=cx-18;x<=cx+18;x++){
+      const biome=this.world.insideBounds(x,z)?this.world.biomeAt(this.world.seed,x,z):"ocean";
+      const floor=new THREE.Mesh(new THREE.PlaneGeometry(1,1),this.material(biome));
+      floor.rotation.x=-Math.PI/2;floor.position.set(x,biome==="ocean"?-.18:0,z);this.terrain.add(floor);
+      const kind=this.world.resourceAt(x,z);
+      if(kind)this.actors.add(this.prop(kind,x,z));
+    }
+    for(const structure of this.world.structures())this.actors.add(this.prop(structure.kind,structure.x,structure.z));
+    for(const player of this.world.players()){
+      if(player.position.x===p.x&&player.position.z===p.z)continue;
+      const avatar=new THREE.Group();avatar.position.set(player.position.x,0,player.position.z);
+      const body=new THREE.Mesh(new THREE.CapsuleGeometry(.22,.85,3,7),new THREE.MeshStandardMaterial({color:0xb5a0e8}));body.position.y=.68;avatar.add(body);this.actors.add(avatar);
+    }
+  }
+
+  private bindLook(){
+    this.canvas.addEventListener("pointerdown",e=>{this.dragging=true;this.previousX=e.clientX;this.previousY=e.clientY;this.canvas.setPointerCapture?.(e.pointerId);});
+    this.canvas.addEventListener("pointermove",e=>{if(!this.dragging)return;const dx=e.clientX-this.previousX,dy=e.clientY-this.previousY;this.previousX=e.clientX;this.previousY=e.clientY;this.yaw-=dx*.004;this.pitch=Math.max(-1.15,Math.min(1.15,this.pitch-dy*.003));});
+    const stop=()=>{this.dragging=false;};this.canvas.addEventListener("pointerup",stop);this.canvas.addEventListener("pointercancel",stop);this.canvas.addEventListener("pointerleave",stop);
+  }
+
+  direction(dx:number,dz:number):[number,number]{
+    const forwardX=-Math.sin(this.yaw),forwardZ=-Math.cos(this.yaw),rightX=Math.cos(this.yaw),rightZ=-Math.sin(this.yaw);
+    const x=rightX*dx+forwardX*(-dz),z=rightZ*dx+forwardZ*(-dz);
+    if(Math.abs(x)>Math.abs(z))return [x>0?1:-1,0];
+    return [0,z>0?1:-1];
+  }
+
+  private resize=()=>{
+    if(this.disposed)return;const width=Math.max(1,this.canvas.clientWidth),height=Math.max(1,this.canvas.clientHeight);
+    this.renderer.setSize(width,height,false);this.camera.aspect=width/height;this.camera.updateProjectionMatrix();
+  };
+
+  private frame(){
+    if(this.disposed)return;
+    this.rebuild();const p=this.world.position();
+    this.camera.position.set(p.x+.5,1.68,p.z+.5);
+    this.camera.rotation.order="YXZ";this.camera.rotation.set(this.pitch,this.yaw,0);
+    this.renderer.render(this.scene,this.camera);
+  }
+
+  dispose(){this.disposed=true;this.renderer.setAnimationLoop(null);window.removeEventListener("resize",this.resize);this.renderer.dispose();}
+}

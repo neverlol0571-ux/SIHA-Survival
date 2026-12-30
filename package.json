@@ -14,7 +14,8 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.90.0",
-    "ws": "8.23.4"
+    "ws": "8.23.4",
+    "three": "^0.182.0"
   },
   "devDependencies": {
     "@types/node": "^22.19.0",
