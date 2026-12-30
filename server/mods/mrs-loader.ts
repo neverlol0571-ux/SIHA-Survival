@@ -369,10 +369,28 @@ export function verifyMRSArchive(archive: Buffer, trustedPublisherKeys: Readonly
 }
 
 async function ensurePrivateDirectory(directory: string): Promise<void> {
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  const info = await lstat(directory);
-  if (!info.isDirectory() || info.isSymbolicLink()) fail("storage path must be a real directory, not a link");
-  await chmod(directory, 0o700);
+  const absolute = path.resolve(directory);
+  const parsed = path.parse(absolute);
+  const segments = absolute.slice(parsed.root.length).split(path.sep).filter(Boolean);
+  let current = parsed.root;
+  for (let index = 0; index < segments.length; index++) {
+    current = path.join(current, segments[index]);
+    try {
+      await lstat(current);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      try { await mkdir(current, { mode: 0o700 }); }
+      catch (mkdirError) {
+        if ((mkdirError as NodeJS.ErrnoException).code !== "EEXIST") throw mkdirError;
+      }
+    }
+    const info = await lstat(current);
+    if (!info.isDirectory() || info.isSymbolicLink()) {
+      fail("storage path contains a non-directory or symbolic-link component");
+    }
+    if (index === segments.length - 1) await chmod(current, 0o700);
+  }
+  if (segments.length === 0) fail("storage root cannot be a filesystem root");
 }
 
 async function writeExclusive(filePath: string, bytes: Buffer): Promise<void> {
