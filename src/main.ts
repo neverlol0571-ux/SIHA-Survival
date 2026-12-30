@@ -1,6 +1,7 @@
 import "./style.css";
 import {supabase,registerAccount,signInAccount,getOwnPlayerProfile,saveCloudProgress,loadCloudProgress,createLobby,listOpenLobbies,joinLobby} from "./backend/supabase";
 import {GameConnection} from "./network/game-connection";
+import {biomeAt} from "./game/simulation";
 type Save={wood:number;stone:number;berries:number;x:number;y:number;day:number;steps:number;shelters:number;harvested:string[]};
 type ServerPlayer={playerId:string;position:{x:number;y:number;z:number};inventory:{wood:number;stone:number;berries:number;fiber:number;metal_fragments:number;scrap:number;gears:number;metal_pipes:number;sewing_kits:number;rope:number;tech_trash:number;bandages:number;water_bottle:number};equipment:{stoneAxeDurability:number;stonePickaxeDurability:number};experience:number;level:number;shelters:number;health:number;hunger:number;thirst:number;alive:boolean;deaths:number;respawnAtTick:number|null};
 type ServerResource={id:string;kind:"wood"|"stone"|"berries"|"fiber"|"metal_fragments"|"scrap";x:number;z:number;remaining:number};
@@ -22,17 +23,17 @@ $("#serverConnect").onclick=async()=>{if(gameConnection.connectionState==="conne
 const canvas=$("#map") as HTMLCanvasElement,ctx=canvas.getContext("2d")!;
 function kind(x:number,y:number){if(serverSessionId){const node=serverResources.get(x+","+y);return node&&node.remaining>0?node.kind:"";}const n=Math.abs(Math.sin((x*127.1+y*311.7+seed)*.017));return n>.91?"wood":n>.82?"stone":n>.73?"berries":"";}
 function terrainAt(x:number,z:number){
-  const broad=Math.sin((x+seed*3)*.035)+Math.cos((z-seed)*.041)+Math.sin((x+z)*.019);
-  const detail=Math.sin((x*2.7+z)*.17)*Math.cos((z*2.1-x)*.13);
-  const elevation=broad+detail*.32;
-  const moisture=Math.sin((x-seed)*.027)+Math.cos((z+seed)*.031);
-  if(elevation<-.82)return {name:"water",color:"#183b50",edge:"#286078"};
-  if(elevation<-.48)return {name:"shore",color:"#b69b68",edge:"#c9ae78"};
-  if(elevation>1.25)return {name:"rock",color:"#55545b",edge:"#68666d"};
-  if(moisture>1.15)return {name:"swamp",color:"#34463b",edge:"#405747"};
-  if(moisture<-.85)return {name:"dry",color:"#77704b",edge:"#89815a"};
-  if(detail>.38)return {name:"forest",color:"#244a36",edge:"#2d5940"};
-  return {name:"grass",color:"#31553b",edge:"#3b6245"};
+  const biome=biomeAt(seed,x,z);
+  const styles:Record<string,{name:string;color:string;edge:string}>={
+    ocean:{name:"water",color:"#183b50",edge:"#286078"},
+    beach:{name:"shore",color:"#b69b68",edge:"#c9ae78"},
+    forest:{name:"forest",color:"#244a36",edge:"#2d5940"},
+    plains:{name:"grass",color:"#31553b",edge:"#3b6245"},
+    rocklands:{name:"rock",color:"#55545b",edge:"#68666d"},
+    swamp:{name:"swamp",color:"#34463b",edge:"#405747"},
+    drylands:{name:"dry",color:"#77704b",edge:"#89815a"}
+  };
+  return styles[biome];
 }
 function draw(){
   const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);
