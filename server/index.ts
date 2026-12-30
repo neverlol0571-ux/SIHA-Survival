@@ -4,6 +4,9 @@ import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import { WebSocket, WebSocketServer, type RawData } from "ws";
 import { handleMRSAdminRequest } from "./mods/mrs-admin-api.js";
+import { loadMRSServerState } from "./mods/mrs-persistence.js";
+import { checkMRSClientCompatibility, createMRSClientRequirements } from "./mods/mrs-client-compatibility.js";
+import type { MRSInstalledMod } from "../src/mods/mrs-runtime-contract";
 import {
   createEnvelope,
   isProtocolEnvelope,
@@ -52,6 +55,7 @@ type Session = {
   peers: Set<WebSocket>;
   socketsByPlayer: Map<string, Set<WebSocket>>;
   mutationQueue: Promise<void>;
+  mrsActiveMods: MRSInstalledMod[];
 };
 type PeerState = {
   user: AuthenticatedUser | null;
@@ -239,6 +243,10 @@ function snapshotFor(session: Session, currentPlayerId: string): Record<string, 
     structures: Object.values(world.structures),
     mrs_objects: Object.values(extended.mrsObjects ?? {}),
     mrs_rule_overrides: extended.mrsRuleOverrides ?? {},
+    mrs_manifest: (() => {
+      const manifest = createMRSClientRequirements(session.mrsActiveMods);
+      return { fingerprint: manifest.fingerprint, required_packages: manifest.required };
+    })(),
   };
 }
 
@@ -365,6 +373,19 @@ async function handleAuthenticatedMessage(
       let session: Session;
       try {
         session = await loadOrCreateSession(lobbyId);
+        const compatibility = checkMRSClientCompatibility(session.mrsActiveMods, message.payload.mrs_packages ?? []);
+        if (!compatibility.compatible) {
+          sendError(socket, compatibility.code, "Для входа в этот мир нужны точные версии клиентских MRS-пакетов.", false);
+          send(socket, "server.ack", {
+            action: "session.join.rejected",
+            mrs_fingerprint: compatibility.fingerprint,
+            required_packages: compatibility.required,
+            missing: compatibility.missing,
+            mismatched: compatibility.mismatched,
+            unexpected: compatibility.unexpected,
+          }, lobbyId);
+          return;
+        }
         await mutateSession(session, async () => {
           const updated = addPlayer(session.world, state.user!.id);
           if (updated !== session.world) {
