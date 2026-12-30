@@ -512,7 +512,7 @@ async function handleAuthenticatedMessage(
             revision: resolved.result.revision,
           });
           const actionTarget = message.payload.action as PlayerAction;
-          const targetX = (actionTarget.type === "harvest" || actionTarget.type === "drink_water") && Number.isInteger(actionTarget.x) ? actionTarget.x! : resolved.result.player.position.x;
+          const targetX = (actionTarget.type === "harvest" || actionTarget.type === "drink_water" || actionTarget.type === "fill_water_bottle") && Number.isInteger(actionTarget.x) ? actionTarget.x! : resolved.result.player.position.x;
           const targetZ = (actionTarget.type === "harvest" || actionTarget.type === "drink_water") && Number.isInteger(actionTarget.z) ? actionTarget.z! : resolved.result.player.position.z;
           const cellKey = targetX + "," + targetZ;
           broadcast(session, "world.event", {
