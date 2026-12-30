@@ -30,7 +30,8 @@ The six MRS stages are planned as substantial engineering milestones and are dev
 - Activation coordinator with world-change detection, bounded adapter contracts, simulation-boundary activation, fingerprint verification and rollback hooks.
 - Added: a Rust/Wasmtime validator scaffold that checks mrs-wasm32-v1 imports and signatures, required exports, and the declared memory maximum without executing modules.
 - Added: bounded TypeScript worker process supervision with one serialized request stream per mod, UUID correlation, request deadlines, bounded stderr, reduced child environment, no shell, process liveness checks, and forced termination after protocol/timeout/process faults.
-- Still required: the Rust framed worker mode, actual guest instantiation and lifecycle dispatch, fuel and StoreLimits enforcement, deterministic host imports, OS-level sandbox/cgroups, worker replacement policy, concrete migration sandbox, live simulation tick-boundary integration, and failure-injection tests. The supervisor is not yet wired into activation and cannot currently launch a functioning Wasmtime worker.
+- Added: Rust framed worker mode compatible with the TypeScript IPC envelope, 2 MiB frame bounds, SHA-256 verification against the activated archive module hash, path confinement to a server-configured module root, Wasmtime compilation and ABI validation, prepared module identity binding, and bounded structured error responses.
+- Still required: guest instantiation and lifecycle dispatch, fuel and StoreLimits enforcement, deterministic host imports, OS-level sandbox/cgroups, worker replacement policy, concrete migration sandbox, live simulation tick-boundary integration, and failure-injection tests. The current worker can validate and prepare a module but explicitly rejects guest dispatch; mods still cannot execute.
 
 ## Stage 4 — World and map modification
 
