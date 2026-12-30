@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   addPlayer,
+  COMPONENT_ITEMS,
   applyPlayerAction,
   createSimulationWorld,
   advanceSurvival,
@@ -365,4 +366,39 @@ test("scrap harvesting uses its own configured multiplier rather than the genera
  const result=applyPlayerAction(world,id,{type:"harvest"},5);
  assert.equal(result.result.accepted,true);
  if(result.result.accepted)assert.equal(result.result.player.inventory.scrap,7);
+});
+
+
+test("scrap harvesting grants configured components and uses independent economy multipliers",()=>{
+ const id="component-harvest";
+ let world=addPlayer(createSimulationWorld("component-harvest",554,64,64,1,1,3,4,5),id);
+ const node=Object.values(world.resources).find(n=>n.kind==="scrap");assert.ok(node);
+ world={...world,players:{...world.players,[id]:{...world.players[id],position:{x:node!.x,y:0,z:node!.z}}}};
+ const result=applyPlayerAction(world,id,{type:"harvest"},5);
+ assert.equal(result.result.accepted,true);
+ if(!result.result.accepted)return;
+ assert.equal(result.result.player.inventory.scrap,3);
+ const componentCount=COMPONENT_ITEMS.reduce((sum,item)=>sum+result.result.player.inventory[item],0);
+ assert.equal(componentCount,4);
+});
+
+test("recycler is owner-operated and converts components using configured output multiplier",()=>{
+ const id="recycler-owner";
+ let world=addPlayer(createSimulationWorld("recycler-owner",555,64,64,1,1,1,1,5),id);
+ const p=world.players[id];
+ world={...world,players:{...world.players,[id]:{...p,inventory:{...p.inventory,wood:20,metal_fragments:15,gears:2}}}};
+ const built=applyPlayerAction(world,id,{type:"build_recycler"},5);
+ assert.equal(built.result.accepted,true);
+ if(!built.result.accepted)return;
+ assert.equal(built.world.structures[p.position.x+","+p.position.z].kind,"recycler");
+ const recycled=applyPlayerAction(built.world,id,{type:"recycle_item",item:"gears",amount:2},10);
+ assert.equal(recycled.result.accepted,true);
+ if(!recycled.result.accepted)return;
+ assert.equal(recycled.result.player.inventory.gears,0);
+ assert.equal(recycled.result.player.inventory.scrap,20);
+ assert.equal(recycled.result.player.inventory.metal_fragments,20);
+ const intruder=addPlayer(recycled.world,"recycler-intruder");
+ const denied=applyPlayerAction(intruder,"recycler-intruder",{type:"recycle_item",item:"gears",amount:1},20);
+ assert.equal(denied.result.accepted,false);
+ if(!denied.result.accepted)assert.equal(denied.result.code,"NO_CONTAINER");
 });
