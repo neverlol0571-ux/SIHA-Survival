@@ -79,3 +79,29 @@ test("shelter construction checks inventory and records an authoritative structu
     assert.equal(Object.keys(built.world.structures).length, 1);
   }
 });
+
+
+test("eating berries consumes food and restores hunger and thirst", () => {
+  const playerId = "survivor";
+  const base = addPlayer(createSimulationWorld("survival", 3, 32, 32), playerId);
+  const player = base.players[playerId];
+  const prepared: SimulationWorld = { ...base, players: { ...base.players, [playerId]: { ...player, inventory: { wood: 0, stone: 0, berries: 1 }, hunger: 50, thirst: 60 } } };
+  const result = applyPlayerAction(prepared, playerId, { type: "eat_berries" }, 10);
+  assert.equal(result.result.accepted, true);
+  if (result.result.accepted) {
+    assert.equal(result.result.player.inventory.berries, 0);
+    assert.equal(result.result.player.hunger, 70);
+    assert.equal(result.result.player.thirst, 68);
+  }
+});
+
+test("survival needs advance only from server ticks and damage at zero needs", () => {
+  const playerId = "survivor";
+  const base = addPlayer(createSimulationWorld("survival", 3, 32, 32), playerId);
+  const player = base.players[playerId];
+  const prepared: SimulationWorld = { ...base, players: { ...base.players, [playerId]: { ...player, hunger: 0, thirst: 0, health: 100, lastSurvivalTick: 0 } } };
+  const aged = advanceSurvival(prepared, 200);
+  assert.equal(aged.players[playerId].health, 98);
+  assert.equal(aged.players[playerId].hunger, 0);
+  assert.equal(aged.players[playerId].thirst, 0);
+});
