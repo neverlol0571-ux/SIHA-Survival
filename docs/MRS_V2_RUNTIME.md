@@ -24,7 +24,7 @@ The archive is data plus WebAssembly modules. Do not execute shell scripts, nati
 
 ## Manifest v2
 
-The canonical TypeScript descriptor is `src/mods/mrs-runtime-contract.ts`. It includes:
+The canonical TypeScript descriptor is `src/mods/mrs-runtime-contract.ts`; the machine-readable JSON Schema is `schemas/mrs-manifest-v2.schema.json`. Both define the same v2 manifest contract. The validator also rejects unsafe entrypoint/client paths, malformed semantic versions, duplicate dependency/order declarations and malformed signature encodings. It includes:
 - stable reverse-DNS-like package ID and semantic version;
 - exact MRS format/API/runtime compatibility;
 - archive content hash and Ed25519 signature metadata;
