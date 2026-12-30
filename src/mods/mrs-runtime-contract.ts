@@ -165,11 +165,13 @@ export function validateMRSDescriptor(input: unknown): input is MRSModDescriptor
       !/^[A-Za-z0-9+/=_-]{80,100}$/.test(input.signature.value)) return false;
   if (!Array.isArray(input.requestedCapabilities) ||
       input.requestedCapabilities.some(x => typeof x !== "string" || !CAPABILITIES.has(x as MRSCapability))) return false;
-  if (!Array.isArray(input.dependencies) || input.dependencies.length > 128 ||
-      input.dependencies.some(d => !isRecord(d) || !isString(d.id, 64) || !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(d.id) ||
-        (!isSemVer(d.versionRange) && !/^\^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(d.versionRange)) ||
-        (d.optional !== undefined && typeof d.optional !== "boolean")) ||
-      new Set(input.dependencies.map(d => (d as Record<string, unknown>).id)).size !== input.dependencies.length) return false;
+  if (!Array.isArray(input.dependencies) || input.dependencies.length > 128) return false;
+  const dependencies = input.dependencies;
+  if (dependencies.some(d => !isRecord(d) || !isString(d.id, 64) ||
+      !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(d.id) || !isString(d.versionRange, 128) ||
+      (!isSemVer(d.versionRange) && !/^\^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(d.versionRange)) ||
+      (d.optional !== undefined && typeof d.optional !== "boolean")) ||
+      new Set(dependencies.map(d => (d as Record<string, unknown>).id)).size !== dependencies.length) return false;
   if (!Array.isArray(input.conflicts) || input.conflicts.length > 128 || input.conflicts.some(x => !isString(x, 64) || !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(x)) ||
       new Set(input.conflicts).size !== input.conflicts.length) return false;
   if (!Array.isArray(input.loadAfter) || input.loadAfter.length > 128 || input.loadAfter.some(x => !isString(x, 64) || !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(x)) ||
@@ -180,8 +182,9 @@ export function validateMRSDescriptor(input: unknown): input is MRSModDescriptor
   if (!isRecord(input.client) || typeof input.client.required !== "boolean" || typeof input.client.exactVersion !== "boolean" ||
       (input.client.packagePath !== undefined && !isSafePackagePath(input.client.packagePath)) ||
       (input.client.required && input.client.packagePath === undefined)) return false;
-  if (!isRecord(input.world) || !["providesCustomGenerator", "providesCustomMap", "providesPoi"].every(k => typeof input.world[k] === "boolean") ||
-      (input.world.migrationId !== undefined && !isString(input.world.migrationId, 128))) return false;
+  const world = input.world;
+  if (!isRecord(world) || !["providesCustomGenerator", "providesCustomMap", "providesPoi"].every(k => typeof world[k] === "boolean") ||
+      (world.migrationId !== undefined && !isString(world.migrationId, 128))) return false;
   if (!Array.isArray(input.overrides) || input.overrides.length > 512) return false;
   return input.overrides.every(o => isRecord(o) && isString(o.key, 160) &&
     Number.isSafeInteger(o.priority) && (o.priority as number) >= -1000 && (o.priority as number) <= 1000 &&
