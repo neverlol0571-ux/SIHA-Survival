@@ -24,7 +24,7 @@ export type ServerConfig = {
 };
 
 export const DEFAULT_SERVER_CONFIG: ServerConfig = {
-  schemaVersion: 1, name: "Новый сервер SIHA", description: "", visibility: "public", maxPlayers: 50,
+  schemaVersion: 1, name: "Новый сервер SIHA", description: "", visibility: "public", maxPlayers: 8,
   map: { sectorsX: 3, sectorsZ: 3, seed: 0, biomeDensity: 100, resourceDensity: 100, monuments: true, proceduralGeneration: true },
   economy: { resourceMultiplier: 1, componentMultiplier: 1, scrapMultiplier: 1, recyclerMultiplier: 1, craftingCostMultiplier: 1, buildingCostMultiplier: 1, gatherRespawnMultiplier: 1 },
   survival: { hungerEnabled: true, thirstEnabled: true, temperatureEnabled: true, dayLengthMinutes: 45, nightLengthMinutes: 15, playerDamageMultiplier: 1, environmentDamageMultiplier: 1, regenerationMultiplier: 1 },
@@ -45,7 +45,7 @@ const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v ===
 /** Reject malformed settings instead of silently accepting client-controlled values. */
 export function validateServerConfig(value: unknown): value is ServerConfig {
   if (!record(value) || value.schemaVersion !== 1 || typeof value.name !== "string" || value.name.trim().length < 1 || value.name.length > 48 || typeof value.description !== "string" || value.description.length > 500) return false;
-  if (!["public", "unlisted", "private"].includes(String(value.visibility)) || !intIn(value.maxPlayers, 1, 500)) return false;
+  if (!["public", "unlisted", "private"].includes(String(value.visibility)) || !intIn(value.maxPlayers, 2, 32)) return false;
   if (![value.map,value.economy,value.survival,value.combat,value.building,value.teams,value.progression,value.schedule,value.access,value.mods].every(record)) return false;
   const map = value.map as Record<string, unknown>, economy = value.economy as Record<string, unknown>, survival = value.survival as Record<string, unknown>, combat = value.combat as Record<string, unknown>, building = value.building as Record<string, unknown>, teams = value.teams as Record<string, unknown>, progression = value.progression as Record<string, unknown>, schedule = value.schedule as Record<string, unknown>, access = value.access as Record<string, unknown>, mods = value.mods as Record<string, unknown>;
   if (!intIn(map.sectorsX,3,12) || !intIn(map.sectorsZ,3,12) || !intIn(map.seed,0,2_147_483_647) || !numberIn(map.biomeDensity,0,300) || !numberIn(map.resourceDensity,0,300) || !bool(map.monuments) || !bool(map.proceduralGeneration)) return false;
