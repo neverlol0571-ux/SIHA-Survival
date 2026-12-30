@@ -61,10 +61,12 @@ export function normalizeResourceMultiplier(value: unknown): number {
 }
 export function createSimulationWorld(worldId: string, seed: number, width = 128, depth = 128, resourceMultiplier = 1): SimulationWorld {
   const w = clamp(Math.floor(width), 16, 2048), d = clamp(Math.floor(depth), 16, 2048);
-  const resources: Record<string, ResourceNode> = {};\n  const waterSources:Record<string,WaterSource>={};
+  const resources: Record<string, ResourceNode> = {};
+  const waterSources:Record<string,WaterSource>={};
   for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) {
     if (Math.abs(x - Math.floor(w / 2)) < 3 && Math.abs(z - Math.floor(d / 2)) < 3) continue;
-    const roll = random01(seed, x, z);\n    if(roll<.0035)waterSources[key(x,z)]={id:"water-"+key(x,z),x,z,remaining:100,capacity:100};
+    const roll = random01(seed, x, z);
+    if(roll<.0035)waterSources[key(x,z)]={id:"water-"+key(x,z),x,z,remaining:100,capacity:100};
     const kind: ResourceKind | null = roll > .965 ? "wood" : roll > .94 ? "stone" : roll > .91 ? "berries" : roll > .885 ? "fiber" : roll > .865 ? "metal_fragments" : roll > .85 ? "scrap" : null;
     if (kind) resources[key(x,z)] = { id: "res-" + key(x,z), kind, x, z, remaining: kind === "wood" ? 3 : 2 };
   }
