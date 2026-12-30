@@ -105,3 +105,25 @@ export function configFromLegacyLobby(resourceMultiplier:unknown):ServerConfig {
   const multiplier=intIn(resourceMultiplier,1,100)?resourceMultiplier:1;
   return {...DEFAULT_SERVER_CONFIG,economy:{...DEFAULT_SERVER_CONFIG.economy,resourceMultiplier:multiplier}};
 }
+
+
+export type WorldClock = { day:number; phase:"day"|"night"; phaseProgress:number; cycleProgress:number; elapsedGameTicks:number };
+
+/** Server tick is 100 ms. A configured game day consists of day + night durations. */
+export function getWorldClock(serverTick:number, config:ServerConfig):WorldClock {
+  if (!Number.isSafeInteger(serverTick) || serverTick < 0 || !validateServerConfig(config)) throw new RangeError("Invalid world clock input.");
+  const dayTicks=config.survival.dayLengthMinutes*600;
+  const nightTicks=config.survival.nightLengthMinutes*600;
+  const cycleTicks=dayTicks+nightTicks;
+  const cycleTick=serverTick%cycleTicks;
+  const isDay=cycleTick<dayTicks;
+  const phaseTicks=isDay?dayTicks:nightTicks;
+  const phaseTick=isDay?cycleTick:cycleTick-dayTicks;
+  return {
+    day:Math.floor(serverTick/cycleTicks)+1,
+    phase:isDay?"day":"night",
+    phaseProgress:phaseTicks===0?1:phaseTick/phaseTicks,
+    cycleProgress:cycleTick/cycleTicks,
+    elapsedGameTicks:serverTick,
+  };
+}
