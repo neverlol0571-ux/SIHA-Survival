@@ -40,17 +40,17 @@ The only import module is mrs_host_v1. Imports have fixed signatures:
 | Import | Signature | Capability |
 |---|---|---|
 | log | (i32 level, i32 ptr, i32 len) -> i32 | none; bounded diagnostic output |
-| world_read | (i32 ptr, i32 len) -> i64 | world.read |
+| world_read | (i32 queryPtr, i32 queryLen, i32 outPtr, i32 outCap) -> i32 | world.read |
 | world_command | (i32 ptr, i32 len) -> i32 | Specific mutation capability checked per command |
 | event_publish | (i32 ptr, i32 len) -> i32 | events.publish |
 | storage_get | (i32 keyPtr, i32 keyLen, i32 outPtr, i32 outCap) -> i32 | storage.namespace |
 | storage_set | (i32 keyPtr, i32 keyLen, i32 valuePtr, i32 valueLen) -> i32 | storage.namespace |
 
 Host import return conventions:
-- `0` means the command was accepted into the current tick transaction.
-- Positive values from `world_read` and `storage_get` are the number of bytes written to the caller-provided output buffer.
+- `world_read` and `storage_get` return the number of bytes written to the caller-provided output buffer; `0` means an empty result.
+- `world_command`, `event_publish` and `storage_set` return `0` when the request is accepted into the current tick transaction.
 - Negative values are stable error codes: `-1` invalid input/bounds, `-2` capability denied, `-3` budget exceeded, `-4` output capacity too small, `-5` key or object not found, `-6` operation unavailable in the current lifecycle.
-- `storage_set`, `world_command` and `event_publish` return `0` only after the bounded request has been accepted into the current tick transaction; they do not imply that the simulation has committed it.
+These queued operations do not imply that the simulation has committed the mutation.
 - `log` returns `0` when the bounded diagnostic was accepted.
 
 Unknown import modules, import names, kinds or function signatures reject the module before instantiation. The current validator also rejects duplicate import names, caps import/export counts at 64, requires exactly one exported memory, and rejects additional exported objects. WASI imports are not permitted. No host import exposes networking, arbitrary file access, environment variables, system time, random numbers or process control.
