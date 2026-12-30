@@ -23,7 +23,7 @@ export type MRSWasmtimeRuntimeOptions = {
    * Must swap the complete ordered set while the authoritative simulation owns
    * the lobby tick boundary. No default/no-op implementation is provided.
    */
-  activateAtBoundary: (lobbyId: string, previous: MRSActiveRuntime | null, next: MRSActiveRuntime) => Promise<void>;
+  activateAtBoundary: (lobbyId: string, previous: MRSActiveRuntime | null, next: MRSActiveRuntime | null) => Promise<void>;
 };
 
 /**
@@ -34,6 +34,7 @@ export type MRSWasmtimeRuntimeOptions = {
 export class MRSWasmtimeRuntime implements MRSRuntimeHost {
   private readonly prepared = new Map<string, PreparedSet>();
   private readonly active = new Map<string, PreparedSet>();
+  private readonly runtimeSets = new Map<string, PreparedSet>();
 
   constructor(private readonly options: MRSWasmtimeRuntimeOptions) {
     if (!path.isAbsolute(options.storageRoot)) throw new Error("MRS storage root must be absolute.");
@@ -60,6 +61,7 @@ export class MRSWasmtimeRuntime implements MRSRuntimeHost {
     const workers: PreparedSet["workers"] = [];
     const candidate: PreparedSet = { opaqueId, lobbyId: input.lobbyId, fingerprint, workers };
     this.prepared.set(opaqueId, candidate);
+    this.runtimeSets.set(opaqueId, candidate);
     try {
       for (const mod of input.modSet.ordered) {
         const packageRoot = path.resolve(
@@ -88,6 +90,7 @@ export class MRSWasmtimeRuntime implements MRSRuntimeHost {
           modId: mod.descriptor.id,
           moduleSha256,
         });
+        workers.push({ mod, worker, moduleSha256 });
         const identity = {
           server_id: input.lobbyId,
           mod_id: mod.descriptor.id,
@@ -101,11 +104,11 @@ export class MRSWasmtimeRuntime implements MRSRuntimeHost {
           operation_id: 1,
           input: { lifecycle: "initialize", context: identity },
         });
-        workers.push({ mod, worker, moduleSha256 });
       }
       return { opaqueId };
     } catch (error) {
       this.prepared.delete(opaqueId);
+      this.runtimeSets.delete(opaqueId);
       await Promise.all(workers.map(({ mod }) => this.options.supervisor.stop(input.lobbyId, mod.descriptor.id)));
       throw error;
     }
@@ -134,17 +137,13 @@ export class MRSWasmtimeRuntime implements MRSRuntimeHost {
     }
     const current = await this.getActive(lobbyId);
     if (!previous) {
-      await this.options.activateAtBoundary(
-        lobbyId,
-        current,
-        { fingerprint: "", opaqueId: "" },
-      );
+      await this.options.activateAtBoundary(lobbyId, current, null);
       const active = this.active.get(lobbyId);
       if (active) await Promise.all(active.workers.map(({ mod }) => this.options.supervisor.stop(lobbyId, mod.descriptor.id)));
       this.active.delete(lobbyId);
       return;
     }
-    let prior = this.prepared.get(previous.opaqueId) ?? this.active.get(lobbyId);
+    const prior = this.runtimeSets.get(previous.opaqueId);
     if (!prior || prior.opaqueId !== previous.opaqueId) {
       throw new Error("Previous MRS runtime is no longer retained; rollback requires a fresh prepared set.");
     }
@@ -160,6 +159,7 @@ export class MRSWasmtimeRuntime implements MRSRuntimeHost {
     const candidate = this.prepared.get(prepared.opaqueId);
     if (!candidate) return;
     this.prepared.delete(prepared.opaqueId);
+    this.runtimeSets.delete(prepared.opaqueId);
     await Promise.all(candidate.workers.map(({ mod }) =>
       this.options.supervisor.stop(candidate.lobbyId, mod.descriptor.id)));
   }
@@ -183,7 +183,8 @@ export class MRSWasmtimeRuntime implements MRSRuntimeHost {
     const current = this.active.get(lobbyId);
     const prepared = [...this.prepared.values()].filter(item => item.lobbyId === lobbyId);
     this.active.delete(lobbyId);
-    for (const item of prepared) this.prepared.delete(item.opaqueId);
+    for (const item of prepared) { this.prepared.delete(item.opaqueId); this.runtimeSets.delete(item.opaqueId); }
+    if (current) this.runtimeSets.delete(current.opaqueId);
     await this.options.supervisor.stopServer(lobbyId);
     void current;
   }
