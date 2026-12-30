@@ -14,6 +14,7 @@ export type RendererWorld = {
   players:()=>RenderPlayer[];
   insideBounds:(x:number,z:number)=>boolean;
   waterAt:(x:number,z:number)=>boolean;
+  equipment:()=>{axe:number;pickaxe:number};
 };
 
 const colors:Record<string,number>={ocean:0x17445b,beach:0xbba477,forest:0x315b3c,plains:0x4c7544,rocklands:0x68676e,swamp:0x465b42,drylands:0x8c8056};
@@ -39,6 +40,8 @@ export class FirstPersonRenderer {
   private lastFrame=0;
   private bob=0;
   private readonly materials=new Map<string,THREE.MeshStandardMaterial>();
+  private viewModel=new THREE.Group();
+  private equipmentKey="";
 
   constructor(private readonly canvas:HTMLCanvasElement,private readonly world:RendererWorld){
     this.renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:"high-performance"});
@@ -50,11 +53,31 @@ export class FirstPersonRenderer {
     this.camera.position.set(0,1.68,0);
     this.scene.add(new THREE.HemisphereLight(0xc9e4ff,0x35402c,2.1));
     const sun=new THREE.DirectionalLight(0xffe0b0,2.2);sun.position.set(-25,40,18);this.scene.add(sun);
-    this.scene.add(this.terrain,this.actors);
+    this.scene.add(this.terrain,this.actors);\n    this.camera.add(this.viewModel);this.buildViewModel();
     this.bindLook();
     this.resize();
     this.renderer.setAnimationLoop(()=>this.frame());
     window.addEventListener("resize",this.resize);
+  }
+
+  private buildViewModel(){
+    this.viewModel.clear();
+    const arm=new THREE.Mesh(new THREE.CylinderGeometry(.075,.105,.52,8),new THREE.MeshStandardMaterial({color:0xb77d59,roughness:.9}));
+    arm.rotation.z=-.42;arm.position.set(.36,-.38,-.58);this.viewModel.add(arm);
+    const grip=new THREE.Mesh(new THREE.CylinderGeometry(.035,.045,.36,7),new THREE.MeshStandardMaterial({color:0x68462e}));
+    grip.rotation.z=-.42;grip.position.set(.34,-.16,-.76);this.viewModel.add(grip);
+    const gear=this.world.equipment();
+    const key=gear.axe>0?"axe":gear.pickaxe>0?"pickaxe":"none";
+    this.equipmentKey=key;
+    if(key==="axe"){
+      const head=new THREE.Mesh(new THREE.BoxGeometry(.3,.17,.075),new THREE.MeshStandardMaterial({color:0x929da2,metalness:.7,roughness:.3}));
+      head.position.set(.31,-.02,-.77);head.rotation.z=-.25;this.viewModel.add(head);
+    }else if(key==="pickaxe"){
+      const head=new THREE.Mesh(new THREE.BoxGeometry(.38,.07,.07),new THREE.MeshStandardMaterial({color:0x929da2,metalness:.75,roughness:.28}));
+      head.position.set(.31,-.02,-.77);head.rotation.z=-.12;this.viewModel.add(head);
+      const point=new THREE.Mesh(new THREE.ConeGeometry(.045,.2,6),new THREE.MeshStandardMaterial({color:0x929da2,metalness:.8}));
+      point.position.set(.51,-.02,-.77);point.rotation.z=-Math.PI/2;this.viewModel.add(point);
+    }
   }
 
   private clearGroup(group:THREE.Group,disposeMaterials:boolean){
@@ -142,7 +165,7 @@ export class FirstPersonRenderer {
 
   private frame(){
     if(this.disposed)return;
-    this.rebuild();const p=this.world.position();
+    this.rebuild();const gear=this.world.equipment(),key=gear.axe>0?"axe":gear.pickaxe>0?"pickaxe":"none";if(key!==this.equipmentKey)this.buildViewModel();const p=this.world.position();
     if(this.lastFrame===0){this.smoothX=p.x+.5;this.smoothZ=p.z+.5;}
     const now=performance.now(),dt=this.lastFrame?Math.min((now-this.lastFrame)/1000,.05):.016;this.lastFrame=now;
     this.smoothX+=(p.x+.5-this.smoothX)*Math.min(1,dt*12);this.smoothZ+=(p.z+.5-this.smoothZ)*Math.min(1,dt*12);
