@@ -140,3 +140,10 @@ The server owns health, hunger, thirst, death and respawn state. When health rea
 ### Snapshot migration compatibility
 
 Older persisted snapshots predate the death/respawn fields and dropped-bag collection. On load, the server fills safe defaults (alive, zero deaths, no pending respawn, zero fractional survival timers, empty drop bags) before simulation resumes. This prevents existing worlds from being interpreted as dead or losing their previous inventory.
+
+
+## Items, tools, crafting and progression
+
+The authoritative inventory now supports wood, stone, berries, fiber, metal fragments, scrap and bandages. Legacy world snapshots are normalized when loaded so older saves retain their existing resource counts and receive zeroed new item slots. Harvesting supports resource-specific stone tools: a stone axe increases wood yield and a stone pickaxe increases stone, metal-fragment and scrap yield; both have server-owned durability. The server validates recipes and ingredient deductions for tools and bandages. Bandages restore health when health is below maximum. Harvesting, crafting and construction award experience; level progression is calculated by the simulation and cannot be submitted by the client.
+
+The survival damage timer was also corrected: health loss begins only after hunger or thirst actually reaches zero, not retroactively for the entire elapsed interval.
