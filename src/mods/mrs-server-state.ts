@@ -3,6 +3,7 @@ import { resolveMRSModSet } from "./mrs-runtime-contract.js";
 
 export type MRSModOperation =
   | { kind: "install"; packageId: MRSModId; archiveHash: MRSHash }
+  | { kind: "update"; packageId: MRSModId; archiveHash: MRSHash }
   | { kind: "enable"; packageId: MRSModId }
   | { kind: "disable"; packageId: MRSModId }
   | { kind: "remove"; packageId: MRSModId };
@@ -62,6 +63,20 @@ export function planMRSModChange(
     }
     installed.push(validatedCandidate);
     index = installed.length - 1;
+  }
+
+  if (operation.kind === "update") {
+    if (index < 0) return fail("package-not-found", "The package to update is not installed.");
+    const previous = installed[index];
+    if (!validatedCandidate || validatedCandidate.descriptor.id !== operation.packageId ||
+        validatedCandidate.archiveHash !== operation.archiveHash || validatedCandidate.enabled) {
+      return fail("package-not-found", "A matching, validated update candidate from quarantine is required.");
+    }
+    migrationId = validatedCandidate.descriptor.world.migrationId;
+    const worldSensitive = (item: MRSInstalledMod) => item.descriptor.world.providesCustomGenerator ||
+      item.descriptor.world.providesCustomMap || item.descriptor.world.providesPoi || item.descriptor.overrides.length > 0;
+    requiresWorldMigration = worldSensitive(previous) || worldSensitive(validatedCandidate);
+    installed[index] = { ...validatedCandidate, enabled: previous.enabled };
   }
 
   if (index < 0) return fail("package-not-found", "The requested package is not installed.");
