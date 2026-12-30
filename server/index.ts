@@ -18,6 +18,7 @@ import {
   applyPlayerAction,
   createSimulationWorld,
   normalizeResourceMultiplier,
+  advanceSurvival,
   type PlayerAction,
   type SimulationWorld,
 } from "../src/game/simulation";
@@ -120,7 +121,7 @@ function parseRawData(data: RawData): string {
 function isPlayerAction(value: unknown): value is PlayerAction {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const action = value as Record<string, unknown>;
-  if (action.type === "harvest" || action.type === "build_shelter") return true;
+  if (action.type === "harvest" || action.type === "eat_berries" || action.type === "build_shelter") return true;
   if (action.type !== "move") return false;
   return Number.isInteger(action.dx) && Number.isInteger(action.dz)
     && [-1, 0, 1].includes(action.dx as number)
@@ -138,7 +139,12 @@ function isSimulationWorld(value: unknown, lobbyId: string): value is Simulation
   if (value.resourceMultiplier !== undefined && !Number.isInteger(value.resourceMultiplier)) return false;
   if ((value.width as number) < 16 || (value.depth as number) < 16) return false;
   if ((value.width as number) > 2048 || (value.depth as number) > 2048) return false;
-  return isRecord(value.players) && isRecord(value.resources) && isRecord(value.structures);
+  if (!isRecord(value.players) || !isRecord(value.resources) || !isRecord(value.structures)) return false;
+  for (const player of Object.values(value.players)) {
+    if (!isRecord(player) || typeof player.playerId !== "string" || !isRecord(player.inventory)) return false;
+    for (const stat of ["health", "hunger", "thirst"]) if (player[stat] !== undefined && (!Number.isFinite(player[stat]) || Number(player[stat]) < 0 || Number(player[stat]) > 100)) return false;
+  }
+  return true;
 }
 
 function serializeWorldSnapshot(world: SimulationWorld): SimulationWorld {
@@ -446,7 +452,8 @@ async function handleAuthenticatedMessage(
       try {
         await mutateSession(session, async () => {
           const serverTick = Math.max(session.world.tick + 1, Math.floor(Date.now() / 100));
-          const resolved = applyPlayerAction(session.world, state.user!.id, message.payload.action as PlayerAction, serverTick);
+          const agedWorld = advanceSurvival(session.world, serverTick);
+          const resolved = applyPlayerAction(agedWorld, state.user!.id, message.payload.action as PlayerAction, serverTick);
           if (!resolved.result.accepted) {
             sendError(socket, resolved.result.code, "The server rejected that action.");
             return;
