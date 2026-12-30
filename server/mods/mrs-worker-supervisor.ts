@@ -43,7 +43,7 @@ export class MRSWorkerFailure extends Error {
  */
 export class MRSWorkerProcess {
   private child: ChildProcessWithoutNullStreams | null = null;
-  private decoder = new MRSWorkerFrameDecoder("response");
+  private decoder = new MRSWorkerFrameDecoder<MRSWorkerResponse>("response");
   private queue: Promise<unknown> = Promise.resolve();
   private poisoned: MRSWorkerFailure | null = null;
   private stderrBytes = 0;
