@@ -1,6 +1,6 @@
 import { createEnvelope, isProtocolEnvelope, type MessageKind, type ProtocolEnvelope } from "../shared/protocol";
 
-export type ConnectionState = "idle" | "connecting" | "authenticating" | "connected" | "reconnecting" | "closed" | "error";
+export type ConnectionState = "idle" | "connecting" | "authenticating" | "connected" | "reconnecting" | "closed" | "disconnected" | "error";
 export type TokenProvider = () => Promise<string | null>;
 export type ConnectionOptions = {
   onState?: (state: ConnectionState, detail?: string) => void;
@@ -95,8 +95,12 @@ export class GameConnection {
       this.stopHeartbeat();
       this.socket = null;
       if (this.manuallyClosed) { this.setState("closed"); return; }
-      this.setState("reconnecting", "Connection closed (" + event.code + ").");
-      this.scheduleReconnect();
+      if (event.code === 1012 || event.reason === "UPSTREAM_UNAVAILABLE") {
+        this.setState("error", "Сервер отключил игровые сессии: недоступно облачное хранилище или серверный компонент.");
+        this.options.onError?.(new Error("Проблема на стороне игрового сервера. Попробуйте позже."));
+        return;
+      }
+      this.setState("disconnected", "Соединение с игровым сервером потеряно (" + event.code + ").");
     };
   }
 
@@ -123,6 +127,13 @@ export class GameConnection {
   private stopHeartbeat(): void {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
     this.heartbeatTimer = null;
+  }
+
+  async reconnect(): Promise<void> {
+    if (!this.tokenProvider) throw new Error("Сначала выполните подключение к игровому серверу.");
+    this.manuallyClosed = false;
+    this.reconnectAttempt = 0;
+    await this.open(false);
   }
 
   private scheduleReconnect(): void {
