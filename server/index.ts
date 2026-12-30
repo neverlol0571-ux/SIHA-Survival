@@ -12,6 +12,7 @@ import {
   addPlayer,
   applyPlayerAction,
   createSimulationWorld,
+  normalizeResourceMultiplier,
   type PlayerAction,
   type SimulationWorld,
 } from "../src/game/simulation";
@@ -110,6 +111,7 @@ function isSimulationWorld(value: unknown, lobbyId: string): value is Simulation
   if (!isRecord(value)) return false;
   if (value.worldId !== "lobby-" + lobbyId) return false;
   if (![value.seed, value.width, value.depth, value.tick, value.revision].every(Number.isSafeInteger)) return false;
+  if (value.resourceMultiplier !== undefined && !Number.isInteger(value.resourceMultiplier)) return false;
   if ((value.width as number) < 16 || (value.depth as number) < 16) return false;
   if ((value.width as number) > 2048 || (value.depth as number) > 2048) return false;
   return isRecord(value.players) && isRecord(value.resources) && isRecord(value.structures);
@@ -130,6 +132,7 @@ function hydrateWorldSnapshot(snapshot: SimulationWorld): SimulationWorld {
   const generated = createSimulationWorld(snapshot.worldId, snapshot.seed, snapshot.width, snapshot.depth);
   return {
     ...snapshot,
+    resourceMultiplier: normalizeResourceMultiplier(snapshot.resourceMultiplier),
     resources: { ...generated.resources, ...snapshot.resources },
   };
 }
@@ -166,7 +169,9 @@ async function loadOrCreateSession(lobbyId: string): Promise<Session> {
         throw new Error("The saved world revision does not match its snapshot.");
       }
     } else {
-      world = createSimulationWorld("lobby-" + lobbyId, randomBytes(4).readUInt32BE(0));
+      const { data: lobby, error: lobbyError } = await persistenceClient.from("game_lobbies").select("resource_multiplier").eq("id", lobbyId).maybeSingle();
+      if (lobbyError || !lobby) throw new Error("Could not load lobby settings.");
+      world = createSimulationWorld("lobby-" + lobbyId, randomBytes(4).readUInt32BE(0), 128, 128, normalizeResourceMultiplier(lobby.resource_multiplier));
       await saveWorldSnapshot(lobbyId, world);
     }
     const session: Session = {
