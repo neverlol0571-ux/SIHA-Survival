@@ -11,6 +11,9 @@ COPY tsconfig.json ./tsconfig.json
 
 ENV NODE_ENV=production
 ENV PORT=3001
+ENV MRS_STORAGE_ROOT=/var/lib/siha/mrs
+RUN mkdir -p /var/lib/siha/mrs && chown -R node:node /var/lib/siha
+VOLUME ["/var/lib/siha"]
 
 USER node
 
