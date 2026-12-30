@@ -125,3 +125,8 @@ The session caches the activated package set when first loaded. A future live ac
 ## Live player presence
 
 The authoritative server broadcasts `player.presence` when a player enters or leaves a lobby. A player's presence remains online while at least one authenticated socket for that account remains connected, so opening a second device/tab does not incorrectly mark the player offline. Clients keep a live player roster, update remote positions from `player.state`, and remove disconnected players. A fresh `session.snapshot` remains the source of truth after joining or reconnecting.
+
+
+## Authoritative survival needs
+
+Players have server-owned health, hunger and thirst values. The simulation advances needs using server ticks, not client timestamps. Hunger decreases once per 60 seconds, thirst once per 40 seconds; when either reaches zero, health decreases over time. Eating berries consumes one inventory item and restores hunger and thirst. These values are included in authoritative player state and durable world snapshots. This is the first survival loop slice; configurable server rates, water sources, temperature, death/respawn and UI bars remain follow-up work.
