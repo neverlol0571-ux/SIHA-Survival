@@ -173,16 +173,24 @@ export class MRSWasmtimeRuntime implements MRSRuntimeHost {
   }
 
   /** Run operation 2 once per active mod in deterministic resolved order. */
-  async dispatchTick(lobbyId: string, tickContext: unknown): Promise<Array<{ modId: string; output: unknown }>> {
+  async dispatchTick(lobbyId: string, tickContext: unknown): Promise<Array<{ modId: string; ok: true; output: unknown } | { modId: string; ok: false; error: string }>> {
     const runtime = this.active.get(lobbyId);
     if (!runtime) return [];
-    const results: Array<{ modId: string; output: unknown }> = [];
+    const results: Array<{ modId: string; ok: true; output: unknown } | { modId: string; ok: false; error: string }> = [];
     for (const entry of runtime.workers) {
-      const output = await entry.worker.request("dispatch", {
-        operation_id: 2,
-        input: tickContext,
-      });
-      results.push({ modId: entry.mod.descriptor.id, output });
+      try {
+        const output = await entry.worker.request("dispatch", {
+          operation_id: 2,
+          input: tickContext,
+        });
+        results.push({ modId: entry.mod.descriptor.id, ok: true, output });
+      } catch (error) {
+        results.push({
+          modId: entry.mod.descriptor.id,
+          ok: false,
+          error: (error instanceof Error ? error.message : "MRS worker failed").slice(0, 512),
+        });
+      }
     }
     return results;
   }
