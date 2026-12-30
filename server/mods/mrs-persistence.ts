@@ -1,9 +1,22 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { MRSModOperation, MRSServerModState } from "../../src/mods/mrs-server-state.js";
-import type { MRSHash } from "../../src/mods/mrs-runtime-contract.js";
+import { validateMRSDescriptor, type MRSHash, type MRSInstalledMod } from "../../src/mods/mrs-runtime-contract.js";
 import type { SimulationWorld } from "../../src/game/simulation.js";
 import type { MRSActivationStore } from "./mrs-activation.js";
+
+function isInstalledMod(value: unknown): value is MRSInstalledMod {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  if (!validateMRSDescriptor(item.descriptor) || typeof item.enabled !== "boolean" ||
+      typeof item.archiveHash !== "string" || !/^sha256:[a-f0-9]{64}$/.test(item.archiveHash) ||
+      !item.ownerGrant || typeof item.ownerGrant !== "object" || Array.isArray(item.ownerGrant)) return false;
+  const grant = item.ownerGrant as Record<string, unknown>;
+  return grant.modId === item.descriptor.id && Array.isArray(grant.capabilities) &&
+    grant.capabilities.every(capability => item.descriptor.requestedCapabilities.includes(capability as never)) &&
+    typeof grant.approvedAt === "string" && Number.isFinite(Date.parse(grant.approvedAt)) &&
+    typeof grant.approvedBy === "string" && grant.approvedBy.length <= 128;
+}
 
 function canonical(value: unknown): string {
   if (value === null || typeof value === "boolean" || typeof value === "string") return JSON.stringify(value);
@@ -51,11 +64,17 @@ export async function loadMRSServerState(
   const state = row.state as MRSServerModState;
   if (state.schemaVersion !== 1 || state.revision !== Number(row.revision) ||
       !Number.isSafeInteger(state.worldSchemaVersion) || state.worldSchemaVersion < 1 ||
-      !Array.isArray(state.installed) || typeof state.pendingRestart !== "boolean") {
+      !Array.isArray(state.installed) || !state.installed.every(isInstalledMod) ||
+      typeof state.pendingRestart !== "boolean" ||
+      (state.activeSetFingerprint !== null && (typeof state.activeSetFingerprint !== "string" || !/^sha256:[a-f0-9]{64}$/.test(state.activeSetFingerprint))) ||
+      (state.lastChangedAt !== null && typeof state.lastChangedAt !== "string")) {
     throw new Error("Persisted MRS state failed structural validation.");
   }
   // Backward-compatible hydration: older state rows predate activeInstalled.
-  if (!Array.isArray(state.activeInstalled)) state.activeInstalled = [];
+  if (state.activeInstalled === undefined) state.activeInstalled = [];
+  if (!Array.isArray(state.activeInstalled) || !state.activeInstalled.every(isInstalledMod)) {
+    throw new Error("Persisted active MRS package snapshot is malformed.");
+  }
   return state;
 }
 
