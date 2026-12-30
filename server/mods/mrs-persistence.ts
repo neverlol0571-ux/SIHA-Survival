@@ -1,19 +1,21 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { MRSModOperation, MRSServerModState } from "../../src/mods/mrs-server-state.js";
-import { validateMRSDescriptor, type MRSHash, type MRSInstalledMod } from "../../src/mods/mrs-runtime-contract.js";
+import { validateMRSDescriptor, type MRSCapability, type MRSHash, type MRSInstalledMod } from "../../src/mods/mrs-runtime-contract.js";
 import type { SimulationWorld } from "../../src/game/simulation.js";
 import type { MRSActivationStore } from "./mrs-activation.js";
 
 function isInstalledMod(value: unknown): value is MRSInstalledMod {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const item = value as Record<string, unknown>;
-  if (!validateMRSDescriptor(item.descriptor) || typeof item.enabled !== "boolean" ||
+  const descriptor = item.descriptor;
+  if (!validateMRSDescriptor(descriptor) || typeof item.enabled !== "boolean" ||
       typeof item.archiveHash !== "string" || !/^sha256:[a-f0-9]{64}$/.test(item.archiveHash) ||
       !item.ownerGrant || typeof item.ownerGrant !== "object" || Array.isArray(item.ownerGrant)) return false;
   const grant = item.ownerGrant as Record<string, unknown>;
-  return grant.modId === item.descriptor.id && Array.isArray(grant.capabilities) &&
-    grant.capabilities.every(capability => item.descriptor.requestedCapabilities.includes(capability as never)) &&
+  return grant.modId === descriptor.id && Array.isArray(grant.capabilities) &&
+    grant.capabilities.every(capability => typeof capability === "string" &&
+      descriptor.requestedCapabilities.includes(capability as MRSCapability)) &&
     typeof grant.approvedAt === "string" && Number.isFinite(Date.parse(grant.approvedAt)) &&
     typeof grant.approvedBy === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(grant.approvedBy);
 }
