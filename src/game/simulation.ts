@@ -132,6 +132,7 @@ export type SurvivalSimulationRules = {
   hungerEnabled?: boolean;
   thirstEnabled?: boolean;
   regenerationMultiplier?: number;
+  keepInventoryOnDeath?: boolean;
 };
 
 /** Advance needs only from trusted server ticks; clients cannot submit vitals. */
@@ -169,9 +170,13 @@ export function advanceSurvival(world: SimulationWorld, serverTick: number, rule
       healthTickRemainder:starving?healthTicks%100:0,
       healthRegenTickRemainder:!starving&&regenerationMultiplier>0?regenTicks%regenInterval:0};
     if(health===0){
-      const dropped=dropInventory({...world,droppedBags},next,serverTick);
-      next={...dropped.player,alive:false,deaths:current.deaths+1,respawnAtTick:serverTick+50};
-      Object.assign(droppedBags,dropped.bags);
+      if(rules.keepInventoryOnDeath){
+        next={...next,alive:false,deaths:current.deaths+1,respawnAtTick:serverTick+50};
+      }else{
+        const dropped=dropInventory({...world,droppedBags},next,serverTick);
+        next={...dropped.player,alive:false,deaths:current.deaths+1,respawnAtTick:serverTick+50};
+        Object.assign(droppedBags,dropped.bags);
+      }
     }
     players[id]=next; changed=true;
   }

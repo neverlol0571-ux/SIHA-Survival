@@ -494,7 +494,7 @@ async function handleAuthenticatedMessage(
       try {
         await mutateSession(session, async () => {
           const serverTick = Math.max(session.world.tick + 1, Math.floor(Date.now() / 100));
-          const agedWorld = advanceDroppedBagDecay(advanceResourceRespawns(advanceSurvival(session.world, serverTick, { hungerEnabled: session.config.survival.hungerEnabled, thirstEnabled: session.config.survival.thirstEnabled, regenerationMultiplier: session.config.survival.regenerationMultiplier }), serverTick, session.config.economy.gatherRespawnMultiplier), serverTick);
+          const agedWorld = advanceDroppedBagDecay(advanceResourceRespawns(advanceSurvival(session.world, serverTick, { hungerEnabled: session.config.survival.hungerEnabled, thirstEnabled: session.config.survival.thirstEnabled, regenerationMultiplier: session.config.survival.regenerationMultiplier, keepInventoryOnDeath: session.config.progression.keepInventoryOnDeath }), serverTick, session.config.economy.gatherRespawnMultiplier), serverTick);
           if (agedWorld.revision !== session.world.revision) {
             await saveWorldSnapshot(session.lobbyId, agedWorld);
             session.world = agedWorld;
