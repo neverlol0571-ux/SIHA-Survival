@@ -109,3 +109,14 @@ The authoritative `session.snapshot` payload now includes two additive fields:
 Both fields are empty when the world has no MRS state, preserving compatibility with vanilla worlds. Clients must treat unknown future snapshot fields as additive and must not apply mod-supplied state as authoritative until the server has authenticated the active package set and delivered the matching package hashes. The server persists these fields as part of the world snapshot.
 
 Important: snapshot serialization is wired, but MRS commands are not yet produced by a live WASM worker or applied by the live server mutation queue. This extension makes persisted MRS state visible in snapshots once such state exists; it does not mean mods are executable today.
+
+
+## MRS join-time compatibility handshake
+
+Before a player is attached to a lobby, the server loads the durable `activeInstalled` snapshot (the last successfully activated package set), not the desired/pending install list. It derives a sorted list of client-required packages containing package ID, semantic version and full archive SHA-256, and hashes that canonical list into a manifest fingerprint.
+
+The client includes `mrs_packages` in `session.join`. The server rejects the join before detaching the player from any existing session if a required package is missing, a version/hash differs, or an unexpected package is reported. The rejection includes the required manifest, missing/mismatched/unexpected IDs and fingerprint. Vanilla worlds have an empty required set and accept an empty report.
+
+The browser client currently reports an empty package set. This is intentional fail-closed behavior: it can join vanilla worlds, but cannot enter a world requiring client-side mods until client package download, signature/hash verification, installation and runtime support are implemented. The server does not trust a client's package report as executable code; it is only a compatibility claim checked against the activated server manifest.
+
+The session caches the activated package set when first loaded. A future live activation coordinator must refresh/restart that session atomically; the current activation coordinator is not yet wired to live sessions. Package delivery and client-side execution remain pending.
