@@ -254,7 +254,7 @@ export class MRSWorkerSupervisor {
   constructor(private readonly options: MRSWorkerSupervisorOptions) {}
 
   getOrCreate(identity: MRSWorkerIdentity): MRSWorkerProcess {
-    const key = identity.serverId + "/" + identity.modId;
+    const key = identity.serverId + "/" + identity.modId + "/" + identity.moduleSha256;
     const existing = this.workers.get(key);
     if (existing && existing.isRunning) {
       if (existing.identity.moduleSha256 !== identity.moduleSha256) {
@@ -269,11 +269,10 @@ export class MRSWorkerSupervisor {
   }
 
   async stop(serverId: string, modId: string): Promise<void> {
-    const key = serverId + "/" + modId;
-    const worker = this.workers.get(key);
-    if (!worker) return;
-    this.workers.delete(key);
-    await worker.shutdown();
+    const prefix = serverId + "/" + modId + "/";
+    const entries = [...this.workers.entries()].filter(([key]) => key.startsWith(prefix));
+    for (const [key] of entries) this.workers.delete(key);
+    await Promise.all(entries.map(([, worker]) => worker.shutdown()));
   }
 
   async stopServer(serverId: string): Promise<void> {
