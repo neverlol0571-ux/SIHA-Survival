@@ -21,7 +21,69 @@ const gameConnection=new GameConnection(import.meta.env.VITE_GAME_SERVER_URL||""
 $("#serverConnect").onclick=async()=>{if(gameConnection.connectionState==="connected"||gameConnection.connectionState==="connecting"||gameConnection.connectionState==="authenticating"||gameConnection.connectionState==="reconnecting"){if(activeLobbyId&&gameConnection.connectionState==="connected"){try{gameConnection.send("session.leave",{},activeLobbyId);}catch{}}gameConnection.close();serverSessionId=null;serverPlayerId=null;serverResources.clear();serverStructures.clear();serverPlayers.clear();serverBags.clear();draw();return;}const client=supabase;if(!client){note("Сначала настрой облачный аккаунт");return;}try{await gameConnection.connect(async()=>{const {data,error}=await client.auth.getSession();if(error)throw error;return data.session?.access_token||null;});}catch(error){note(err(error));}};
 const canvas=$("#map") as HTMLCanvasElement,ctx=canvas.getContext("2d")!;
 function kind(x:number,y:number){if(serverSessionId){const node=serverResources.get(x+","+y);return node&&node.remaining>0?node.kind:"";}const n=Math.abs(Math.sin((x*127.1+y*311.7+seed)*.017));return n>.91?"wood":n>.82?"stone":n>.73?"berries":"";}
-function draw(){const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);canvas.width=r.width*d;canvas.height=r.height*d;ctx.setTransform(d,0,0,d,0,0);const t=42;ctx.fillStyle="#182b28";ctx.fillRect(0,0,r.width,r.height);for(let y=0;y<Math.ceil(r.height/t)+2;y++)for(let x=0;x<Math.ceil(r.width/t)+2;x++){const wx=Math.floor(pos.x+x-Math.ceil(r.width/t)/2),wy=Math.floor(pos.y+y-Math.ceil(r.height/t)/2),px=x*t-(pos.x%1)*t,py=y*t-(pos.y%1)*t,v=Math.abs(Math.sin((wx*91.7+wy*37.2+seed)*.03));ctx.fillStyle=v>.7?"#203a32":v>.35?"#1c342e":"#1a302b";ctx.fillRect(px,py,t-1,t-1);const k=kind(wx,wy);if(k&&(serverSessionId||!save.harvested.includes(wx+","+wy))){ctx.font="22px sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(({wood:"🌲",stone:"🪨",berries:"🫐",fiber:"🌿",metal_fragments:"⛓",scrap:"🔩"} as Record<string,string>)[k]??"•",px+t/2,py+t/2);}if(serverSessionId&&serverWater.has(wx+","+wy)){ctx.font="18px sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText("💧",px+t/2,py+t/2);}if(serverSessionId&&serverChests.has(wx+","+wy)){ctx.font="18px sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText("📦",px+t/2,py+t/2);}if(serverSessionId&&serverStructures.has(wx+","+wy)){ctx.font="22px sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(serverStructures.get(wx+","+wy)?.kind==="campfire"?"🔥":serverStructures.get(wx+","+wy)?.kind==="recycler"?"♻️":"🏕️",px+t/2,py+t/2);}if(serverSessionId&&[...serverBags.values()].some(b=>b.x===wx&&b.z===wy)){ctx.font="20px sans-serif";ctx.fillText("🎒",px+t/2,py+t/2);}}ctx.font="26px sans-serif";ctx.textAlign="center";for(const player of serverPlayers.values()){if(player.playerId===serverPlayerId)continue;const dx=(player.position.x-pos.x)*t,dy=(player.position.z-pos.y)*t;if(Math.abs(dx)<r.width/2+t&&Math.abs(dy)<r.height/2+t){ctx.fillText("🧑",r.width/2+dx,r.height/2+dy);}}ctx.fillText("🧍",r.width/2,r.height/2);$("#coords").textContent=`X: ${pos.x} · Y: ${pos.y}`;}
+function terrainAt(x:number,z:number){
+  const broad=Math.sin((x+seed*3)*.035)+Math.cos((z-seed)*.041)+Math.sin((x+z)*.019);
+  const detail=Math.sin((x*2.7+z)*.17)*Math.cos((z*2.1-x)*.13);
+  const elevation=broad+detail*.32;
+  const moisture=Math.sin((x-seed)*.027)+Math.cos((z+seed)*.031);
+  if(elevation<-.82)return {name:"water",color:"#183b50",edge:"#286078"};
+  if(elevation<-.48)return {name:"shore",color:"#b69b68",edge:"#c9ae78"};
+  if(elevation>1.25)return {name:"rock",color:"#55545b",edge:"#68666d"};
+  if(moisture>1.15)return {name:"swamp",color:"#34463b",edge:"#405747"};
+  if(moisture<-.85)return {name:"dry",color:"#77704b",edge:"#89815a"};
+  if(detail>.38)return {name:"forest",color:"#244a36",edge:"#2d5940"};
+  return {name:"grass",color:"#31553b",edge:"#3b6245"};
+}
+function draw(){
+  const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);
+  if(!r.width||!r.height)return;
+  canvas.width=Math.round(r.width*d);canvas.height=Math.round(r.height*d);
+  ctx.setTransform(d,0,0,d,0,0);
+  const tile=42,cols=Math.ceil(r.width/tile)+3,rows=Math.ceil(r.height/tile)+3;
+  const ox=Math.floor(pos.x-cols/2),oz=Math.floor(pos.y-rows/2),offsetX=r.width/2-(pos.x-ox)*tile,offsetY=r.height/2-(pos.y-oz)*tile;
+  ctx.fillStyle="#142a30";ctx.fillRect(0,0,r.width,r.height);
+  for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){
+    const wx=ox+col,wz=oz+row,px=offsetX+col*tile,py=offsetY+row*tile;
+    const terrain=terrainAt(wx,wz),noise=Math.abs(Math.sin((wx*31.7+wz*17.3+seed)*.7));
+    ctx.fillStyle=terrain.color;ctx.fillRect(px,py,tile+1,tile+1);
+    ctx.fillStyle=terrain.edge;ctx.globalAlpha=.12+noise*.1;ctx.fillRect(px+2,py+2,tile-4,tile-4);ctx.globalAlpha=1;
+    if(terrain.name==="water"){
+      ctx.strokeStyle="#6ab1bd";ctx.globalAlpha=.22;ctx.lineWidth=1;
+      ctx.beginPath();ctx.moveTo(px+5,py+13+noise*8);ctx.quadraticCurveTo(px+19,py+7,px+35,py+15+noise*5);ctx.stroke();ctx.globalAlpha=1;
+    }else if(terrain.name==="forest"){
+      ctx.fillStyle="#183927";ctx.beginPath();ctx.arc(px+21,py+23,12,0,Math.PI*2);ctx.fill();
+      ctx.fillStyle="#47764b";ctx.beginPath();ctx.arc(px+17,py+17,8,0,Math.PI*2);ctx.fill();
+    }else if(terrain.name==="rock"){
+      ctx.fillStyle="#88858a";ctx.beginPath();ctx.moveTo(px+8,py+31);ctx.lineTo(px+19,py+9);ctx.lineTo(px+34,py+29);ctx.closePath();ctx.fill();
+    }else if(terrain.name==="swamp"){
+      ctx.fillStyle="#60714b";ctx.globalAlpha=.35;ctx.beginPath();ctx.ellipse(px+21,py+22,13,6,0,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+    }
+    const node=serverSessionId?serverResources.get(wx+","+wz):null;
+    const k=node&&node.remaining>0?node.kind:!serverSessionId?kind(wx,wz):"";
+    if(k&&(!serverSessionId||node)){
+      const symbols:Record<string,string>={wood:"🌲",stone:"🪨",berries:"🫐",fiber:"🌿",metal_fragments:"⛓",scrap:"🔩"};
+      ctx.font="21px sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";
+      ctx.shadowColor="#07100b";ctx.shadowBlur=5;ctx.fillText(symbols[k]||"•",px+tile/2,py+tile/2);ctx.shadowBlur=0;
+    }
+    if(serverSessionId&&serverWater.has(wx+","+wz)){ctx.font="17px sans-serif";ctx.textAlign="center";ctx.fillText("💧",px+tile/2,py+tile/2);}
+    if(serverSessionId&&serverChests.has(wx+","+wz)){ctx.font="18px sans-serif";ctx.textAlign="center";ctx.fillText("📦",px+tile/2,py+tile/2);}
+    if(serverSessionId&&serverStructures.has(wx+","+wz)){ctx.font="21px sans-serif";ctx.textAlign="center";ctx.fillText(serverStructures.get(wx+","+wz)?.kind==="campfire"?"🔥":serverStructures.get(wx+","+wz)?.kind==="recycler"?"♻️":"🏕️",px+tile/2,py+tile/2);}
+    if(serverSessionId&&[...serverBags.values()].some(b=>b.x===wx&&b.z===wz)){ctx.font="19px sans-serif";ctx.textAlign="center";ctx.fillText("🎒",px+tile/2,py+tile/2);}
+  }
+  ctx.font="25px sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";
+  for(const player of serverPlayers.values()){
+    if(player.playerId===serverPlayerId)continue;
+    const dx=(player.position.x-pos.x)*tile,dy=(player.position.z-pos.y)*tile;
+    if(Math.abs(dx)<r.width/2+tile&&Math.abs(dy)<r.height/2+tile){ctx.shadowColor="#000";ctx.shadowBlur=7;ctx.fillText("🧑",r.width/2+dx,r.height/2+dy);ctx.shadowBlur=0;}
+  }
+  ctx.fillStyle="#d8e6d3";ctx.beginPath();ctx.arc(r.width/2,r.height/2,13,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle="#9a68ff";ctx.lineWidth=3;ctx.stroke();
+  ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(r.width/2,r.height/2,5,0,Math.PI*2);ctx.fill();
+  const here=terrainAt(pos.x,pos.y);
+  $("#coords").textContent=`X: ${pos.x} · Z: ${pos.y} · ${({water:"МОРЕ",shore:"БЕРЕГ",rock:"КАМНИ",swamp:"БОЛОТО",dry:"СУХОЙ БИОМ",forest:"ЛЕС",grass:"РАВНИНА"} as Record<string,string>)[here.name]}`;
+  const vignette=ctx.createRadialGradient(r.width/2,r.height/2,Math.min(r.width,r.height)*.2,r.width/2,r.height/2,Math.max(r.width,r.height)*.72);
+  vignette.addColorStop(0,"#00000000");vignette.addColorStop(1,"#05080b66");ctx.fillStyle=vignette;ctx.fillRect(0,0,r.width,r.height);
+}
 function update(){for(const k of ["wood","stone","berries"] as const)$("#"+k).textContent=String(save[k]);$("#day").textContent=String(save.day).padStart(2,"0");$("#name").textContent=username;$("#wp").style.width=Math.min(save.wood/5*100,100)+"%";$("#sp").style.width=Math.min(save.stone/3*100,100)+"%";$("#shelters").textContent="УБЕЖИЩА: "+save.shelters;try{localStorage.setItem("siha-save-v1",JSON.stringify(save));}catch{}}
 function note(s:string){$("#toast").textContent=s;$("#toast").classList.add("show");setTimeout(()=>$("#toast").classList.remove("show"),1800);}
 function applyServerPlayer(player:ServerPlayer){respawn.hidden=player.alive!==false;pos={x:player.position.x,y:player.position.z};save.x=pos.x;save.y=pos.y;save.wood=player.inventory.wood;save.stone=player.inventory.stone;save.berries=player.inventory.berries;save.shelters=player.shelters;for(const k of ["fiber","metal_fragments","scrap","gears","metal_pipes","sewing_kits","rope","tech_trash","bandages","water_bottle"] as const){const el=$("#"+k);if(el)el.textContent=String(player.inventory[k]??0);}$("#equipment").textContent="КАМЕННЫЙ ТОПОР: "+(player.equipment?.stoneAxeDurability??0)+" · КИРКА: "+(player.equipment?.stonePickaxeDurability??0)+" · XP: "+(player.experience??0)+" · УРОВЕНЬ "+(player.level??1);$("#name").textContent=username+" · ❤️ "+Math.round(player.health)+" · 🍖 "+Math.round(player.hunger)+" · 💧 "+Math.round(player.thirst)+(player.alive===false?" · МЁРТВ":"");update();draw();}
