@@ -283,3 +283,32 @@ test("server configuration rejects player limits outside database capacity",asyn
  assert.equal(validateServerConfig({...DEFAULT_SERVER_CONFIG,maxPlayers:1}),false);
  assert.equal(validateServerConfig({...DEFAULT_SERVER_CONFIG,maxPlayers:33}),false);
 });
+
+
+test("server survival settings can disable hunger and thirst independently",()=>{
+ const id="survival-settings";
+ let world=addPlayer(createSimulationWorld("survival-settings",441,64,64),id);
+ const p=world.players[id];
+ world={...world,players:{...world.players,[id]:{...p,hunger:0,thirst:0,health:70,lastSurvivalTick:0}}};
+ const disabled=advanceSurvival(world,1000,{hungerEnabled:false,thirstEnabled:false});
+ assert.equal(disabled.players[id].hunger,100);
+ assert.equal(disabled.players[id].thirst,100);
+ assert.equal(disabled.players[id].health,70);
+ assert.equal(disabled.players[id].alive,true);
+ const hungerOnly=advanceSurvival(world,1000,{hungerEnabled:true,thirstEnabled:false});
+ assert.equal(hungerOnly.players[id].hunger,0);
+ assert.equal(hungerOnly.players[id].thirst,100);
+ assert.ok(hungerOnly.players[id].health<70);
+});
+
+test("configured regeneration restores health only while survival needs are met",()=>{
+ const id="regen-settings";
+ let world=addPlayer(createSimulationWorld("regen-settings",442,64,64),id);
+ const p=world.players[id];
+ world={...world,players:{...world.players,[id]:{...p,health:90,hunger:100,thirst:100,lastSurvivalTick:0}}};
+ const regenerated=advanceSurvival(world,500,{hungerEnabled:true,thirstEnabled:true,regenerationMultiplier:1});
+ assert.equal(regenerated.players[id].health,91);
+ const starving={...world,players:{...world.players,[id]:{...world.players[id],hunger:0}}};
+ const noRegen=advanceSurvival(starving,500,{hungerEnabled:true,thirstEnabled:true,regenerationMultiplier:10});
+ assert.equal(noRegen.players[id].health,90);
+});
