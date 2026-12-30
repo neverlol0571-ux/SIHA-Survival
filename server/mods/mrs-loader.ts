@@ -377,6 +377,36 @@ export async function installAndCommitMRSArchive(input: {
   }
 }
 
+/** Restore a removed package from its revision-bound quarantine tombstone. */
+export async function restoreQuarantinedMRSArchive(input: {
+  packageDirectory: string;
+  storageRoot: string;
+  removalRevision: number;
+}): Promise<void> {
+  if (!Number.isSafeInteger(input.removalRevision) || input.removalRevision < 1) {
+    fail("invalid removal revision for package recovery");
+  }
+  const packagesRoot = path.resolve(input.storageRoot, "packages") + path.sep;
+  const target = path.resolve(input.packageDirectory);
+  if (!target.startsWith(packagesRoot)) fail("refusing to restore outside the MRS package store");
+  const quarantineRoot = path.resolve(input.storageRoot, "quarantine");
+  const tombstone = path.join(
+    quarantineRoot,
+    "removed-" + path.basename(target) + "-r" + input.removalRevision,
+  );
+  const sourceInfo = await lstat(tombstone);
+  if (!sourceInfo.isDirectory() || sourceInfo.isSymbolicLink()) fail("quarantined package is not a real directory");
+  try {
+    await lstat(target);
+    fail("package destination already exists; refusing to overwrite it");
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("MRS:")) throw error;
+    if (typeof error === "object" && error !== null && "code" in error && (error as { code?: string }).code !== "ENOENT") throw error;
+  }
+  await mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+  await rename(tombstone, target);
+}
+
 /** Removes a package by first moving it to quarantine, then committing state. */
 export async function removeAndCommitMRSArchive(input: {
   packageId: string;
