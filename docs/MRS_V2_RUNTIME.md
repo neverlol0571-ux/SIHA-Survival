@@ -1,0 +1,79 @@
+# MRS v2 — package, API and runtime foundation
+
+## Goal
+
+MRS (MineReal_Studio) is SIHA Survival's native mod package format. A mod may be content-only, mechanics-only, or a full conversion that replaces world generation, maps, points of interest (POIs/monuments), economy, survival rules, combat, building, progression, events and presentation. A full conversion is still hosted by the SIHA server process and must use the supported API; it is not an arbitrary executable or a second uncontrolled server.
+
+## Package layout
+
+A distributable `.mrs` archive (extension is case-insensitive) contains:
+
+```text
+manifest.json
+server/module.wasm
+maps/                 # optional custom world/sector definitions
+poi/                  # optional POIs, monuments, loot/spawn metadata
+rules/                # optional declarative rule and economy overrides
+content/              # items, recipes, entities, events
+assets/               # original models, textures, audio, localization
+client/               # optional client presentation package
+migrations/           # versioned, bounded world-data migrations
+```
+
+The archive is data plus WebAssembly modules. Do not execute shell scripts, native libraries, arbitrary binaries, or JavaScript with ambient Node/browser privileges.
+
+## Manifest v2
+
+The canonical TypeScript descriptor is `src/mods/mrs-runtime-contract.ts`. It includes:
+- stable reverse-DNS-like package ID and semantic version;
+- exact MRS format/API/runtime compatibility;
+- archive content hash and Ed25519 signature metadata;
+- requested capabilities (least privilege);
+- required/optional dependencies, conflicts, deterministic load ordering;
+- server/client package requirements;
+- custom-world/map/POI declarations and migration identifier;
+- declared rule overrides with priority and explicit owner approval.
+
+A package is untrusted until archive limits, path safety, manifest schema, hashes, publisher signature, API compatibility, dependency graph and owner grants have all passed.
+
+## Capability model
+
+Capabilities are granular. Examples include world generation/replacement, POI registration/replacement, individual rules domains, item/recipe/entity registration, events, namespaced storage, UI extensions and asset registration. The owner grants capabilities per mod. A mod cannot grant capabilities to itself or another mod.
+
+The security boundary is the host API: every call checks the active mod identity, granted capability, resource budget and current lifecycle state. The WebAssembly runtime has no ambient filesystem, process, secret, Supabase key, arbitrary socket or host shell access. Network access, if ever introduced, must be a separate explicit capability with domain allowlisting and server-side policy.
+
+## Full-conversion model
+
+A full-conversion mod can provide:
+1. a custom map or generator and sector streaming definitions;
+2. replacement/additional POIs, monuments and spawn tables;
+3. custom items, entities, recipes, loot and progression;
+4. economy and all server multipliers;
+5. survival, combat, building, raid and win-condition mechanics;
+6. custom events, schedules, spawn rules and UI/client assets.
+
+The host applies layers in this order: engine invariants -> game defaults -> server-owner configuration -> enabled mod overrides in deterministic dependency/load order -> validated runtime state. A mod may not override authentication, ownership, anti-cheat invariants, save integrity, sandbox limits or secret handling. If two mods write the same exclusive key without an explicit compatible merge strategy, activation fails rather than silently choosing one.
+
+## Deterministic activation
+
+`resolveMRSModSet` checks duplicate IDs, required dependencies, supported version ranges, declared conflicts, owner grants, client package declarations and dependency/load-order cycles. The production host must additionally:
+- verify Ed25519 signatures against trusted publisher keys or an owner-approved unsigned-mod policy;
+- compute the real SHA-256 archive and resolved-ruleset fingerprints;
+- verify exact client package hashes before allowing players to join;
+- execute WASM with fuel, memory, stack, wall-clock and output limits;
+- serialize all world mutations at simulation tick boundaries;
+- persist mod IDs, versions, archive hashes, API version and world schema version with every save.
+
+## Installation lifecycle
+
+Install, enable, disable, update and remove are owner-only operations. Upload first lands in quarantine. Validation happens before extraction; extraction rejects absolute paths, parent traversal, symlinks, duplicate normalized paths, oversized files and decompression bombs. Activation creates a rollback point. World-changing mods require a declared migration or a fresh world. Failed activation restores the prior mod set and world snapshot.
+
+A modded server is visibly labelled `MODDED`; a server with no enabled MRS packages is `VANILLA`. The client receives only a signed/read-only resolved mod catalogue and required client package hashes. It never receives owner credentials or server secrets.
+
+## Compatibility and saves
+
+A save is bound to the exact enabled mod set and world schema. If a required mod is missing, changed, or incompatible, the host refuses normal loading and offers an owner recovery path (restore backup, install exact package, or run a validated migration). It must never silently load a world with missing content.
+
+## Current implementation boundary
+
+The descriptor validator, dependency/load-order resolver and override-resolution contracts are foundational code. They are not yet a production archive parser, signature verifier, WASM sandbox, custom map renderer, mod browser or in-game mod installer. Those components remain separate implementation stages and must be integrated before claiming mods can run.
