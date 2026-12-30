@@ -68,7 +68,43 @@ const renderer3d=new FirstPersonRenderer($("#world3d") as HTMLCanvasElement,{
 let viewMode:"3d"|"map"="3d";
 $("#viewToggle").onclick=()=>{viewMode=viewMode==="3d"?"map":"3d";$("#world3d").classList.toggle("hidden",viewMode!=="3d");$("#map").classList.toggle("hidden",viewMode!=="map");$("#viewToggle").textContent=viewMode==="3d"?"КАРТА":"3D МИР";if(viewMode==="map")draw();};
 $("#interact3d").onclick=()=>{if(viewMode==="3d"){if(serverSessionId){if(gameConnection.connectionState==="connected")gameConnection.send("player.input",{action:{type:"harvest"}},serverSessionId);}else if(collectAt(pos.x,pos.y))update();}};
+function drawFullWorldMap(){
+  const rect=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);
+  if(!rect.width||!rect.height)return;
+  canvas.width=Math.round(rect.width*d);canvas.height=Math.round(rect.height*d);
+  ctx.setTransform(d,0,0,d,0,0);
+  const minX=serverBounds?.min_x??-64,maxX=serverBounds?.max_x??64,minZ=serverBounds?.min_z??-64,maxZ=serverBounds?.max_z??64;
+  const worldW=Math.max(1,maxX-minX+1),worldH=Math.max(1,maxZ-minZ+1);
+  const scale=Math.min(rect.width/worldW,rect.height/worldH),drawW=worldW*scale,drawH=worldH*scale;
+  const ox=(rect.width-drawW)/2,oy=(rect.height-drawH)/2;
+  ctx.fillStyle="#091018";ctx.fillRect(0,0,rect.width,rect.height);
+  const palette:Record<string,string>={ocean:"#173d54",beach:"#b59b6c",forest:"#28543b",plains:"#416b43",rocklands:"#66656d",swamp:"#455b45",drylands:"#82774f"};
+  for(let z=minZ;z<=maxZ;z++)for(let x=minX;x<=maxX;x++){
+    const biome=serverBounds&&!((x>=serverBounds.min_x&&x<=serverBounds.max_x)&&(z>=serverBounds.min_z&&z<=serverBounds.max_z))?"ocean":biomeAt(seed,x,z);
+    const px=ox+(x-minX)*scale,py=oy+(z-minZ)*scale;
+    ctx.fillStyle=palette[biome]??"#416b43";ctx.fillRect(px,py,Math.ceil(scale),Math.ceil(scale));
+    if(scale>=5){
+      const resource=serverSessionId?serverResources.get(x+","+z):null;
+      const kindHere=serverSessionId?(resource&&resource.remaining>0?resource.kind:""):kind(x,z);
+      if(kindHere){ctx.fillStyle=kindHere==="wood"?"#a8e18b":kindHere==="stone"?"#c5c6ce":kindHere==="berries"?"#d58bea":kindHere==="fiber"?"#d4df8a":"#d6a66f";ctx.beginPath();ctx.arc(px+scale/2,py+scale/2,Math.max(1,scale*.19),0,Math.PI*2);ctx.fill();}
+    }
+  }
+  const marker=(x:number,z:number,color:string,radius:number)=>{const px=ox+(x-minX+.5)*scale,py=oy+(z-minZ+.5)*scale;ctx.fillStyle=color;ctx.beginPath();ctx.arc(px,py,radius,0,Math.PI*2);ctx.fill();ctx.strokeStyle="#071018";ctx.lineWidth=1.5;ctx.stroke();};
+  if(serverSessionId){
+    for(const water of serverWater.values())if(water.remaining>0)marker(water.x,water.z,"#63d9ff",Math.max(2,scale*.18));
+    for(const structure of serverStructures.values())marker(structure.x,structure.z,"#ff9b53",Math.max(2.5,scale*.22));
+    for(const player of serverPlayers.values())marker(player.position.x,player.position.z,player.playerId===serverPlayerId?"#ffffff":"#c69aff",Math.max(3,scale*.3));
+  }else{
+    for(const [cell,kind] of Object.entries(save.localStructures)){const [x,z]=cell.split(",").map(Number);marker(x,z,"#ff9b53",Math.max(2.5,scale*.22));}
+    marker(pos.x,pos.y,"#ffffff",Math.max(3,scale*.3));
+  }
+  const px=ox+(pos.x-minX+.5)*scale,py=oy+(pos.y-minZ+.5)*scale;
+  ctx.strokeStyle="#b58aff";ctx.lineWidth=2;ctx.beginPath();ctx.arc(px,py,Math.max(7,scale*.65),0,Math.PI*2);ctx.stroke();
+  ctx.fillStyle="#f1e8ff";ctx.font="700 10px Orbitron, sans-serif";ctx.textAlign="left";ctx.fillText("КАРТА МИРА · "+worldW+" × "+worldH,12,18);
+  ctx.fillStyle="#d8e6d3";ctx.font="9px sans-serif";ctx.fillText("X "+pos.x+" · Z "+pos.y,12,32);
+}
 function draw(){
+  if(viewMode==="map"){drawFullWorldMap();return;}
   renderer3d.invalidate();
   const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);
   if(!r.width||!r.height)return;
