@@ -130,3 +130,8 @@ The authoritative server broadcasts `player.presence` when a player enters or le
 ## Authoritative survival needs
 
 Players have server-owned health, hunger and thirst values. The simulation advances needs using server ticks, not client timestamps. Hunger decreases once per 60 seconds, thirst once per 40 seconds; when either reaches zero, health decreases over time. Eating berries consumes one inventory item and restores hunger and thirst. These values are included in authoritative player state and durable world snapshots. This is the first survival loop slice; configurable server rates, water sources, temperature, death/respawn and UI bars remain follow-up work.
+
+
+## Survival lifecycle, death, recovery and crafting
+
+The server owns health, hunger, thirst, death and respawn state. When health reaches zero, carried wood, stone and berries are moved into a world drop bag at the player's last position; the player becomes inactive and cannot move or interact. Respawn becomes available after the server-side delay and returns the player to the world spawn with restored health and reduced food/water. Drop bags can be recovered by interacting on their tile; transfer and bag removal are one authoritative world mutation. Crafting now includes shelters and campfires with server-validated costs and occupied-cell checks. Snapshots persist drop bags and structures; clients receive them during join and subsequent world events.
