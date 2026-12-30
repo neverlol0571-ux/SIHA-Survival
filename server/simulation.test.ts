@@ -156,7 +156,7 @@ test("campfire crafting consumes resources and creates a world structure", () =>
 
 test("legacy inventory snapshots gain new item slots without losing old resources", () => {
   assert.deepEqual(normalizePlayerInventory({wood:8,stone:2,berries:1}), {
-    wood:8,stone:2,berries:1,fiber:0,metal_fragments:0,scrap:0,bandages:0,water_bottle:0,
+    wood:8,stone:2,berries:1,fiber:0,metal_fragments:0,scrap:0,gears:0,metal_pipes:0,sewing_kits:0,rope:0,tech_trash:0,bandages:0,water_bottle:0,
   });
 });
 
