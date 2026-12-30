@@ -109,7 +109,7 @@ export class MRSWasmtimeRuntime implements MRSRuntimeHost {
     } catch (error) {
       this.prepared.delete(opaqueId);
       this.runtimeSets.delete(opaqueId);
-      await Promise.all(workers.map(({ mod }) => this.options.supervisor.stop(input.lobbyId, mod.descriptor.id)));
+      await Promise.all(workers.map(({ mod }) => this.options.supervisor.stopVersion(input.lobbyId, mod.descriptor.id, workers.find(w => w.mod.descriptor.id === mod.descriptor.id)!.moduleSha256)));
       throw error;
     }
   }
@@ -161,7 +161,7 @@ export class MRSWasmtimeRuntime implements MRSRuntimeHost {
     this.prepared.delete(prepared.opaqueId);
     this.runtimeSets.delete(prepared.opaqueId);
     await Promise.all(candidate.workers.map(({ mod }) =>
-      this.options.supervisor.stop(candidate.lobbyId, mod.descriptor.id)));
+      this.options.supervisor.stopVersion(candidate.lobbyId, mod.descriptor.id, candidate.workers.find(w => w.mod.descriptor.id === mod.descriptor.id)!.moduleSha256)));
   }
 
   /** Run operation 2 once per active mod in deterministic resolved order. */
