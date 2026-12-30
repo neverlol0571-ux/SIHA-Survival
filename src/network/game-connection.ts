@@ -48,7 +48,7 @@ export class GameConnection {
     this.setState(isReconnect ? "reconnecting" : "connecting");
     let token: string | null;
     try { token = await this.tokenProvider(); }
-    catch (error) { this.fail(error); this.scheduleReconnect(); return; }
+    catch (error) { this.fail(error); return; }
     if (!token) { this.fail(new Error("Sign in before connecting to the game server.")); return; }
 
     const socket = new WebSocket(this.url, "siha.v1");
