@@ -175,8 +175,8 @@ export function validateMRSDescriptor(input: unknown): input is MRSModDescriptor
   if (!Array.isArray(input.loadAfter) || input.loadAfter.length > 128 || input.loadAfter.some(x => !isString(x, 64) || !/^[a-z0-9][a-z0-9._-]{2,63}$/.test(x)) ||
       new Set(input.loadAfter).size !== input.loadAfter.length) return false;
   if (!Number.isSafeInteger(input.loadPriority) || (input.loadPriority as number) < -1000 || (input.loadPriority as number) > 1000) return false;
-  if (!isRecord(input.server) || typeof input.server.required !== "boolean" || !isString(input.server.minimumVersion, 64) ||
-      (input.server.maximumVersion !== undefined && !isString(input.server.maximumVersion, 64))) return false;
+  if (!isRecord(input.server) || typeof input.server.required !== "boolean" || !isSemVer(input.server.minimumVersion) ||
+      (input.server.maximumVersion !== undefined && !isSemVer(input.server.maximumVersion))) return false;
   if (!isRecord(input.client) || typeof input.client.required !== "boolean" || typeof input.client.exactVersion !== "boolean" ||
       (input.client.packagePath !== undefined && !isSafePackagePath(input.client.packagePath)) ||
       (input.client.required && input.client.packagePath === undefined)) return false;
